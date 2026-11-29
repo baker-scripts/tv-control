@@ -162,14 +162,14 @@ wheels = [
 
 [[package]]
 name = "aiowebostv"
-version = "1.1.0"
+version = "1.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/39/4a/1c2cfca0ebcad738404c99c84ec04f54817044ae95a7c000f14eb919f451/aiowebostv-1.1.0.tar.gz", hash = "sha256:1ff4ea1f0a99ab441edd62ef2f491fd326cd0971aeec2518e9031a987b7b909a", size = 29931, upload-time = "2026-11-11T21:33:56.143Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a8/cb/62f45d4ab09691f62b34755889ac07a61d838a8aa5758f87ac7376ff1f8b/aiowebostv-1.1.1.tar.gz", hash = "sha256:31f346889dc3f08d87cd1a3a15803202311fd4f1fe4602e36a356293e5bbe373", size = 31371, upload-time = "2026-11-21T21:50:27.989Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/0e/da/5a90a982153dd920ac4abcded4c2ba4571d75a8e61dc17e6fb9113e0ef42/aiowebostv-1.1.0-py3-none-any.whl", hash = "sha256:a3218edd36986a6178a33b8f2f422f35e29992e598769855bd9fb8101bf6622f", size = 20928, upload-time = "2026-11-11T21:33:54.705Z" },
+    { url = "https://files.pythonhosted.org/packages/5b/db/9ce1b467a5c0b89e23e21b14642af15d669246fb23fa41fb7bed8f3b37a8/aiowebostv-1.1.1-py3-none-any.whl", hash = "sha256:26b1a96f381e4ed242c0b493e05b5921cc38dc097c4da755fbb1629757e7a4f7", size = 21478, upload-time = "2026-11-21T21:50:26.62Z" },
 ]
 
 [[package]]
@@ -1787,7 +1787,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiowebostv", specifier = "==1.1.0" },
+    { name = "aiowebostv", specifier = "==1.1.1" },
     { name = "androidtvremote2", specifier = ">=0.3.3" },
     { name = "apkutils", specifier = "==4.0.0" },
     { name = "mcp", specifier = "==2.3.0" },
