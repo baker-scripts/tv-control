@@ -20,7 +20,7 @@ concurrency:
 jobs:
   test:
     name: Lint and test
-    runs-on: [self-hosted, Linux, X64, hetzner]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -63,15 +63,16 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
-    uses: bakerboy448/.github/.github/workflows/release-calver.yml@625cd5467e2b71e44d10f06697535abca356f842
+    uses: bakerboy448/.github/.github/workflows/release-calver.yml@b6391dd982a6ec64c4bb9ee9e4c1e4724e4913cd
     with:
       sha: ${{ github.sha }}
+      runner: '"ubuntu-latest"'
 
   image:
     name: Build and push to GHCR
     needs: release
     if: github.event_name == 'push' && needs.release.result == 'success'
-    runs-on: [self-hosted, Linux, X64, hetzner]
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
@@ -145,7 +146,7 @@ jobs:
     # DOCKERGIT_BUMP_BASE (branch), and DOCKERGIT_BUMP_FILE (compose path), and the secret
     # DOCKERGIT_BUMP_TOKEN (contents and pull-requests write on that repo) exist.
     if: github.event_name == 'push' && vars.DOCKERGIT_BUMP_ENABLED == 'true'
-    runs-on: [self-hosted, Linux, X64, hetzner]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ secrets.DOCKERGIT_BUMP_TOKEN }}
