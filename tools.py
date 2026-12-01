@@ -1604,7 +1604,29 @@ async def _adb_busy(dev: dict[str, Any]) -> bool:
     )
     if not playing and not in_app:
         return False
+    if await _plex_idle(dev, serial, focus):
+        return False
     return bool(playing) or not _opened_recently(dev["name"], focus)
+
+
+async def _plex_idle(dev: dict[str, Any], serial: str, focus: str) -> bool:
+    """Plex in front, the Plex server holds no session for this device, and no other app plays.
+
+    Plex keeps a stale media session (even state 3) after playback ends, so the server is the
+    authority. An unreadable server returns False: the guard keeps refusing.
+    """
+    if f" {plexnow.PLEX_PREFIX}" not in focus:
+        return False
+    try:
+        if await plexnow.session_for_device(await plex_names(dev)) is not None:
+            return False
+    except plexnow.PlexLookupError:
+        return False
+    sessions = adbops.parse_sessions(await adbops.read(serial, adbops.SESSIONS_READ))
+    return not any(
+        s["state"] in adbops.ACTIVE_STATES and not plexnow.is_plex(s["package"])
+        for s in sessions
+    )
 
 
 async def device_busy(dev: dict[str, Any]) -> bool:

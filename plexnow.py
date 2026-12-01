@@ -115,13 +115,18 @@ def summary(info: dict[str, Any]) -> str:
     return f"Plex: {info['label'] or 'unknown title'} ({info['state']}{where})"
 
 
+async def session_for_device(names: list[str | None]) -> dict[str, Any] | None:
+    """The Plex server's session for this device, None when it has none; raises PlexLookupError."""
+    sessions = await asyncio.to_thread(_fetch_sessions)
+    return match_session(sessions, names)
+
+
 async def now_playing(names: list[str | None]) -> dict[str, Any]:
     """Fields for a status body: now_playing text and plex_session, or a plain reason."""
     try:
-        sessions = await asyncio.to_thread(_fetch_sessions)
+        session = await session_for_device(names)
     except PlexLookupError as exc:
         return {"now_playing": f"Plex open (now-playing lookup unavailable: {exc})"}
-    session = match_session(sessions, names)
     if session is None:
         return {"now_playing": NOTHING, "plex_session": None}
     info = describe(session)
