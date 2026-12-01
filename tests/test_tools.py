@@ -1090,3 +1090,81 @@ def test_tvoverlay_screen_while_playing_is_still_in_use(
 ) -> None:
     _device_reads(monkeypatch, OVERLAY_FOCUS, "3")
     assert "in_use" in run(tools.in_use_refusal("shield-a", False))["error"]
+
+
+def _plex_idle_reads(
+    monkeypatch: pytest.MonkeyPatch,
+    sessions: list[tuple[str, int]],
+    server: Any,
+) -> None:
+    """Plex in front; media_session holds the given (package, state) rows; server is the Plex read."""
+    dump = "".join(
+        f"      package={pkg}\n      active=true\n"
+        f"      state=PlaybackState {{state={state}, position=0}}\n"
+        for pkg, state in sessions
+    )
+
+    async def fake_require(dev: dict[str, Any]) -> str:
+        return "s"
+
+    async def fake_read(serial: str, command: str) -> str:
+        if "mWakefulness" in command:
+            return "mWakefulness=Awake"
+        if "media_session" in command:
+            return dump
+        if "device_name" in command:
+            return "shield-a"
+        return PLEX_FOCUS
+
+    async def fake_fetch(names: list[str | None]) -> Any:
+        if isinstance(server, Exception):
+            raise server
+        return server
+
+    monkeypatch.setattr(tools, "_opened", {})
+    monkeypatch.setattr(adbops, "require_device", fake_require)
+    monkeypatch.setattr(adbops, "read", fake_read)
+    monkeypatch.setattr(plexnow, "session_for_device", fake_fetch)
+
+
+@pytest.mark.parametrize(
+    "sessions",
+    [
+        [("com.plexapp.android", 3)],
+        [("com.plexapp.android", 2)],
+        [("com.plexapp.android", 1)],
+        [],
+    ],
+)
+def test_in_use_false_when_plex_open_and_no_session(
+    monkeypatch: pytest.MonkeyPatch, sessions: list[tuple[str, int]]
+) -> None:
+    _plex_idle_reads(monkeypatch, sessions, None)
+    assert run(tools.in_use_refusal("shield-a", False)) is None
+
+
+def test_plex_open_with_a_server_session_is_still_in_use(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _plex_idle_reads(monkeypatch, [("com.plexapp.android", 2)], {"state": "paused"})
+    assert "in_use" in run(tools.in_use_refusal("shield-a", False))["error"]
+
+
+def test_plex_open_with_unreadable_server_is_still_in_use(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _plex_idle_reads(
+        monkeypatch, [("com.plexapp.android", 3)], plexnow.PlexLookupError("x")
+    )
+    assert "in_use" in run(tools.in_use_refusal("shield-a", False))["error"]
+
+
+def test_plex_idle_does_not_hide_another_app_playing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _plex_idle_reads(
+        monkeypatch,
+        [("com.plexapp.android", 1), ("org.smarttube.stable", 3)],
+        None,
+    )
+    assert "in_use" in run(tools.in_use_refusal("shield-a", False))["error"]
