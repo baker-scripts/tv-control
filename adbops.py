@@ -246,7 +246,7 @@ _addrs: dict[str, tuple[float, list[str]]] = {}
 def is_tailnet(addr: str) -> bool:
     """True for a Tailscale (CGNAT) IPv4 address."""
     m = re.fullmatch(r"(\d{1,3})\.(\d{1,3})(?:\.\d{1,3}){2}", addr)
-    return bool(m) and int(m[1]) == 100 and 64 <= int(m[2]) <= 127
+    return m is not None and int(m[1]) == 100 and 64 <= int(m[2]) <= 127
 
 
 def lan_addresses(text: str) -> list[str]:
