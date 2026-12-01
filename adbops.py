@@ -243,12 +243,17 @@ ADDR_TTL_S = 120.0
 _addrs: dict[str, tuple[float, list[str]]] = {}
 
 
+def is_tailnet(addr: str) -> bool:
+    """True for a Tailscale (CGNAT) IPv4 address."""
+    m = re.fullmatch(r"(\d{1,3})\.(\d{1,3})(?:\.\d{1,3}){2}", addr)
+    return bool(m) and int(m[1]) == 100 and 64 <= int(m[2]) <= 127
+
+
 def lan_addresses(text: str) -> list[str]:
     """IPv4 addresses the device holds, less loopback and the tailnet range."""
     found = []
     for addr in INET_RE.findall(text):
-        a, b = (int(x) for x in addr.split(".")[:2])
-        if a == 127 or (a == 100 and 64 <= b <= 127):
+        if addr.startswith("127.") or is_tailnet(addr):
             continue
         found.append(addr)
     return found
@@ -257,7 +262,7 @@ def lan_addresses(text: str) -> list[str]:
 async def ip_alert(dev: dict[str, Any], serial: str) -> str | None:
     """Why devices.yml ip is stale: the device holds other LAN addresses, or only a fallback path answered."""
     configured = str(dev.get("ip") or "")
-    if not configured:
+    if not configured or is_tailnet(configured):
         return None
     cached = _addrs.get(dev["name"])
     if cached is None or time.monotonic() - cached[0] > ADDR_TTL_S:
