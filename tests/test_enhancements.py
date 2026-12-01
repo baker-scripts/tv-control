@@ -104,6 +104,16 @@ def test_ip_alert_is_quiet_when_the_address_matches(
     assert run(adbops.ip_alert(SHIELD, "192.0.2.1:5555")) is None
 
 
+def test_ip_alert_skips_a_device_configured_with_a_tailnet_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _read_returns(monkeypatch, IP_OUT)
+    tailnet = ".".join(["100", "67", "0", "1"])
+    dev = {**SHIELD, "name": "remote-shield", "ip": tailnet}
+    assert run(adbops.ip_alert(dev, f"{tailnet}:5555")) is None
+    assert calls == []
+
+
 def test_ip_alert_names_a_fallback_path_when_the_device_reports_no_address(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
