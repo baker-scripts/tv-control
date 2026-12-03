@@ -1,6 +1,7 @@
 """Offline and wrong-address alerts, favorites, and the Home Assistant volume route. Mocks only."""
 
 import asyncio
+import base64
 import io
 import urllib.error
 from pathlib import Path
@@ -197,6 +198,9 @@ def test_ha_volume_never_falls_back_to_another_route(
     [
         ((404, None), "does not exist"),
         ((200, {"state": "unavailable"}), "not available"),
+        ((200, {"state": "unknown"}), "not available"),
+        ((200, {"state": "off"}), "not available"),
+        ((200, None), "not available"),
         ((500, None), "not available"),
     ],
 )
@@ -212,6 +216,69 @@ def test_ha_volume_fails_safe_when_the_entity_is_missing(
 def test_ha_volume_reports_a_failed_send(monkeypatch: pytest.MonkeyPatch) -> None:
     _ha(monkeypatch, (200, {"state": "on"}), post=500)
     assert "answered 500" in run(tools.do_key("bar-shield", "VOLUME_UP"))["error"]
+
+
+def test_ha_volume_never_retries_a_timed_out_send(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_post = haremote._post
+    _ha(monkeypatch, (200, {"state": "on"}))
+    monkeypatch.setattr(haremote, "_post", real_post)
+    sends: list[str] = []
+
+    def slow(req: Any, **_: Any) -> Any:
+        sends.append(req.full_url)
+        raise TimeoutError
+
+    monkeypatch.setattr(haremote.urllib.request, "urlopen", slow)
+    body = run(tools.do_key("bar-shield", "VOLUME_MUTE"))
+    assert "did not answer" in body["error"] and body["cause"] == "TimeoutError"
+    assert len(sends) == 1
+
+
+def _b64(packet: bytes) -> str:
+    return "b64:" + base64.b64encode(packet).decode()
+
+
+def _with_mute(command: str) -> dict[str, Any]:
+    commands = {**SOUNDBAR["ha_remote"]["commands"], "mute": command}
+    return {
+        **SOUNDBAR,
+        "ha_remote": {"entity": "remote.soundbar", "commands": commands},
+    }
+
+
+# 381 bytes is 508 base64 characters, so the whole command is exactly 512.
+@pytest.mark.parametrize("size", [8, 381])
+def test_ha_volume_sends_a_raw_ir_code(
+    monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    posted = _ha(monkeypatch, (200, {"state": "on"}))
+    code = _b64(b"\x26" + bytes(size - 1))
+    run(haremote.send_key(_with_mute(code), "VOLUME_MUTE"))
+    assert posted[0][1]["command"] == [code]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "b64:",
+        "b64:Jg",
+        "b64:JgA*AA==",
+        "b64:JgAA\n",
+        _b64(b"\x26" + bytes(381)),
+        _b64(b"\xb2" + bytes(7)),
+        _b64(b"\xd7" + bytes(7)),
+    ],
+    ids=["empty", "padding", "alphabet", "newline", "too-long", "rf-433", "rf-315"],
+)
+def test_ha_raw_code_refused_before_any_call(
+    monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    posted = _ha(monkeypatch, (200, {"state": "on"}))
+    with pytest.raises(DeviceError, match="ha_remote: commands"):
+        run(haremote.send_key(_with_mute(code), "VOLUME_MUTE"))
+    assert posted == []
 
 
 @pytest.mark.parametrize(
