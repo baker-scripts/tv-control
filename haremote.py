@@ -1,12 +1,13 @@
 """Volume through a Home Assistant remote entity (a Broadlink IR blaster for a soundbar).
 
 devices.yml opts a device in with `volume_via: ha_remote` and an `ha_remote` block:
-entity (remote.<name>), commands (up, down, mute: the learned command names), and an
-optional device (the learned-device name). HA_URL and HA_TOKEN come from the environment.
+entity (remote.<name>), commands (up, down, mute: learned command names or b64: IR
+codes), and an optional device (the learned-device name). HA_URL and HA_TOKEN come from the environment.
 Every failure is a DeviceError; the key never falls back to another volume route.
 """
 
 import asyncio
+import base64
 import json
 import os
 import re
@@ -21,7 +22,9 @@ TIMEOUT_S = 5
 ENTITY_RE = re.compile(r"remote\.[a-z0-9_]+")
 COMMAND_RE = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 KEY_ACTION = {"VOLUME_UP": "up", "VOLUME_DOWN": "down", "VOLUME_MUTE": "mute"}
-UNAVAILABLE = ("unavailable", "unknown")
+RAW_PREFIX = "b64:"
+RAW_MAX = 512
+IR_PACKET = b"\x26"
 
 
 def _get(url: str, token: str) -> tuple[int, Any]:
@@ -54,6 +57,18 @@ def _call(req: urllib.request.Request) -> tuple[int, Any]:
         ) from None
 
 
+def _valid_command(command: str) -> bool:
+    if not command.startswith(RAW_PREFIX):
+        return bool(COMMAND_RE.fullmatch(command))
+    if len(command) > RAW_MAX:
+        return False
+    try:
+        packet = base64.b64decode(command.removeprefix(RAW_PREFIX), validate=True)
+    except ValueError:
+        return False
+    return packet.startswith(IR_PACKET)
+
+
 def config_error(dev: dict[str, Any]) -> str | None:
     """Why dev's ha_remote block cannot work, from devices.yml alone; None when it is well formed."""
     block = dev.get("ha_remote")
@@ -65,9 +80,9 @@ def config_error(dev: dict[str, Any]) -> str | None:
         return "ha_remote: entity must look like remote.<name>"
     commands = block.get("commands")
     if not isinstance(commands, dict) or not all(
-        COMMAND_RE.fullmatch(str(commands.get(a) or "")) for a in KEY_ACTION.values()
+        _valid_command(str(commands.get(a) or "")) for a in KEY_ACTION.values()
     ):
-        return "ha_remote: commands needs up, down, and mute names"
+        return "ha_remote: commands needs up, down, and mute: a learned name or a b64: IR code"
     return None
 
 
@@ -95,11 +110,12 @@ async def send_key(dev: dict[str, Any], key: str) -> dict[str, Any]:
             cause="The remote entity is not created yet, or was renamed.",
             next_step="Add the Broadlink remote to Home Assistant and fix ha_remote.entity.",
         )
-    if code != 200 or str((state or {}).get("state")) in UNAVAILABLE:
+    # Broadlink drops the send but answers 200 when its remote entity is off.
+    if code != 200 or (state or {}).get("state") != "on":
         raise DeviceError(
             f"ha_remote: entity {entity} is not available",
             cause=f"Home Assistant answered {code}, state {(state or {}).get('state')}.",
-            next_step="Check the Broadlink remote is online.",
+            next_step="Check the Broadlink remote is online and its entity is on.",
         )
     payload: dict[str, Any] = {
         "entity_id": entity,
@@ -107,6 +123,7 @@ async def send_key(dev: dict[str, Any], key: str) -> dict[str, Any]:
     }
     if block.get("device"):
         payload["device"] = str(block["device"])
+    # No retry: a timed-out send may have landed, and a second mute undoes the first.
     code, _ = await asyncio.to_thread(
         _post, f"{url}/api/services/remote/send_command", token, payload
     )
