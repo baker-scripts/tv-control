@@ -253,6 +253,8 @@ def _card(dev: dict[str, Any], admin: bool = True) -> str:
     controls = "".join(
         f'<button data-key="{key}">{label}</button>' for key, label in keys
     )
+    if not web:
+        controls += '<button data-key="DPAD_CENTER" data-long="1">Hold OK</button>'
     presets = "".join(
         f'<button data-act="timer" data-min="{m}">{m} min</button>'
         for m in SLEEP_PRESETS
@@ -540,7 +542,10 @@ async def _api_post(request: Request, what: str, name: str) -> Response:
     if what == "wake":
         return JSONResponse(await tools.do_wake(name))
     if what == "key":
-        return JSONResponse(await tools.do_key(name, str(data.get("key", ""))))
+        key = str(data.get("key", ""))
+        if data.get("long_press") is True:
+            return JSONResponse(await tools.do_key(name, key, long_press=True))
+        return JSONResponse(await tools.do_key(name, key))
     if what == "launch":
         return JSONResponse(await tools.do_launch(name, str(data.get("app", ""))))
     if what == "toast":

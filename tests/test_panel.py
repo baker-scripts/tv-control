@@ -831,3 +831,21 @@ def test_event_stream_carries_playback_from_status(
         return chunk
 
     assert '"playback": "paused"' in asyncio.run(first())
+
+
+def test_panel_long_press_reaches_do_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    action = AsyncMock(return_value={"ok": True})
+    monkeypatch.setattr(panel.tools, "do_key", action)
+    assert call("key", {"key": "DPAD_CENTER", "long_press": True}).status_code == 200
+    action.assert_awaited_once_with("mock-tv", "DPAD_CENTER", long_press=True)
+    action.reset_mock()
+    call("key", {"key": "DPAD_CENTER"})
+    action.assert_awaited_once_with("mock-tv", "DPAD_CENTER")
+
+
+def test_panel_card_has_a_hold_ok_button() -> None:
+    card = panel._card({"name": "shield-a", "type": "shield"})
+    assert 'data-key="DPAD_CENTER" data-long="1"' in card
+    assert "long_press:true" in panel.JS
+    webos = panel._card({"name": "lg-a", "type": "webos"})
+    assert 'data-long="1"' not in webos

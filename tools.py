@@ -358,9 +358,13 @@ async def do_preview(device: str) -> tuple[bytes | None, str | None, float | Non
         return None, f"error: {exc}", None
 
 
-async def do_key(device: str, key: str) -> dict[str, Any]:
+async def do_key(device: str, key: str, long_press: bool = False) -> dict[str, Any]:
     async def act(dev: dict[str, Any]) -> dict[str, Any]:
         name = adbops.normalize_key(key)
+        if long_press:
+            if dev["type"] not in adbops.ADB_TYPES:
+                raise DeviceError("unsupported_on_device: long press is Android only")
+            return await adbops.send_key_long(dev, name)
         target = dev.get("volume_via")
         if target == haremote.VIA and name in webos.VOLUME_KEYS:
             return await haremote.send_key(dev, name)
@@ -2031,16 +2035,21 @@ async def send_key(
     expect_app: str = "",
     expect_focus: str = "",
     force: bool = False,
+    long_press: bool = False,
 ) -> dict[str, Any]:
     """Press one remote key: HOME, BACK, DPAD_UP/DOWN/LEFT/RIGHT/CENTER, MEDIA_*, VOLUME_UP/DOWN/MUTE, SLEEP, WAKEUP.
 
+    long_press=true holds DPAD_CENTER (OK) to open a context menu; Android devices only.
     expect_app (and optional expect_focus, matched against the focused view's text, description, or id)
     reads current_screen first and refuses with screen_mismatch. For key sequences use navigate."""
 
     async def act() -> dict[str, Any]:
-        return await screen_guard(device, expect_app, expect_focus) or await do_key(
-            device, key
-        )
+        mismatch = await screen_guard(device, expect_app, expect_focus)
+        if mismatch:
+            return mismatch
+        if long_press:
+            return await do_key(device, key, long_press=True)
+        return await do_key(device, key)
 
     return await gated(device, force, act)
 
