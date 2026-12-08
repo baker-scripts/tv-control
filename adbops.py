@@ -591,6 +591,25 @@ async def send_key(dev: dict[str, Any], key: str) -> dict[str, Any]:
     return {"sent": key}
 
 
+LONG_PRESS_KEYS = frozenset({"DPAD_CENTER"})
+
+
+async def send_key_long(dev: dict[str, Any], key: str) -> dict[str, Any]:
+    """Hold a key with `input keyevent --longpress` (in AOSP Input.java since Android 5.0, API 21).
+
+    Every Shield and Fire TV runs Android 5.1 or newer, so no sendevent or swipe fallback exists.
+    """
+    if key not in LONG_PRESS_KEYS:
+        raise DeviceError(f"long press is not allowed for key {key!r}")
+    serial = await require_device(dev)
+    rc, _, err = await adb(
+        serial, "shell", "input", "keyevent", "--longpress", f"KEYCODE_{key}"
+    )
+    if rc != 0:
+        raise DeviceError(f"long-press keyevent failed: {err}")
+    return {"sent": key, "long_press": True}
+
+
 _key_shells: dict[str, asyncio.subprocess.Process] = {}
 
 
