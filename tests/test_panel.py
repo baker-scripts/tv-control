@@ -670,6 +670,14 @@ def test_image_build_supplies_version_sha_and_dates() -> None:
         assert arg in ci
 
 
+def test_dockerfile_pins_alpine_325_adb() -> None:
+    dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text()
+    assert "python:3.15-alpine3.25@sha256:" in dockerfile
+    assert "ARG ANDROID_TOOLS=37.0.0_p1-r0" in dockerfile
+    # adb prints 37.0.0p1 for package 37.0.0_p1, so the check strips the underscore.
+    assert "${ANDROID_TOOLS%-r*}" in dockerfile and "//_/" in dockerfile
+
+
 @pytest.fixture
 def one_tap(monkeypatch: pytest.MonkeyPatch) -> dict[str, AsyncMock]:
     mocks = {
