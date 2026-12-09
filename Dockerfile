@@ -1,14 +1,15 @@
 # tv-control talks to an ADB server on 127.0.0.1:5037 that other containers may share.
 # An adb client of another version kills and restarts that server, so keep ANDROID_TOOLS (and the
 # Alpine release that ships it) equal to the adb version of any other container on the same server.
-FROM mirror.gcr.io/library/python:3.15-alpine3.24@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd
-ARG ANDROID_TOOLS=35.0.2-r21
+FROM mirror.gcr.io/library/python:3.15-alpine3.25@sha256:1142f8d998f17781f98d18136dfa8f0793e30694ef1d495f3b64490b0efc570c
+ARG ANDROID_TOOLS=37.0.0_p1-r0
 # ssh (the WoL relay) refuses a uid with no passwd entry, so the image names the runtime user.
 # Run the container as TV_UID:TV_GID, or mount a passwd entry for another uid.
 ARG TV_UID=1000
 ARG TV_GID=1000
 RUN apk add --no-cache "android-tools=${ANDROID_TOOLS}" bash yq-go openssh-client-default \
-    && adb version | grep -qx "Version ${ANDROID_TOOLS%-r*}-android-tools" \
+    && v="${ANDROID_TOOLS%-r*}" \
+    && adb version | grep -qx "Version ${v//_/}-android-tools" \
     && addgroup -g "${TV_GID}" tvcontrol \
     && adduser -D -H -h /config -s /sbin/nologin -u "${TV_UID}" -G tvcontrol tvcontrol
 WORKDIR /app
