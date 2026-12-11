@@ -30,6 +30,9 @@ RETRY_AFTER_S = 30.0
 # reconnects with 0.1 s..30 s backoff; a press waits this long for that before using ADB.
 RECONNECT_WAIT_S = 1.5
 # Wake and sleep must work while the Shield's remote service is down, so they stay on ADB.
+# A View starts its long-click timer on ACTION_DOWN (ViewConfiguration long-press timeout,
+# 500 ms by default) and treats an earlier ACTION_UP as a click, so the hold must outlast it.
+HOLD_S = 1.0
 ADB_ONLY_KEYS = frozenset({"SLEEP", "WAKEUP", "POWER"})
 FAILURES = (
     CannotConnect,
@@ -172,6 +175,36 @@ async def send_key(dev: dict[str, Any], key: str) -> dict[str, Any] | None:
         _drop(dev["name"])
         return None
     return {"sent": key, "via": "remote"}
+
+
+async def send_key_long(
+    dev: dict[str, Any], key: str, hold_s: float = HOLD_S
+) -> dict[str, Any] | None:
+    """Hold one key: START_LONG, wait, END_LONG. None means no ready link; ADB cannot hold a key."""
+    remote = await _ready(dev)
+    if remote is None:
+        return None
+    try:
+        remote.send_key_command(key, "START_LONG")
+    except FAILURES:
+        _drop(dev["name"])
+        return None
+    try:
+        await asyncio.sleep(hold_s)
+    finally:
+        try:
+            remote.send_key_command(key, "END_LONG")
+        except FAILURES as exc:
+            _drop(dev["name"])
+            raise DeviceError(
+                f"{dev['name']} lost the link before the key release"
+            ) from exc
+    return {
+        "sent": key,
+        "long_press": True,
+        "hold_ms": int(hold_s * 1000),
+        "via": "remote",
+    }
 
 
 async def send_text(dev: dict[str, Any], text: str) -> dict[str, Any] | None:
