@@ -32,7 +32,7 @@ omit = ["tests/*", ".venv/*"]
 
 [tool.mypy]
 strict = true
-python_version = "3.13"
+python_version = "3.15"
 exclude = ["^\\.venv/"]
 
 [[tool.mypy.overrides]]
