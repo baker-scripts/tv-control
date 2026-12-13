@@ -108,7 +108,7 @@ async def message_endpoint(request: Request) -> JSONResponse:
     """POST /message on the MCP port: one plain bearer call for a Home Assistant rest_command (operator push)."""
     try:
         data = await request.json()
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except json.JSONDecodeError, UnicodeDecodeError:
         data = None
     device = str(data.get("device", "")) if isinstance(data, dict) else ""
     text = str(data.get("message", "")) if isinstance(data, dict) else ""

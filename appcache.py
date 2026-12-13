@@ -68,7 +68,7 @@ def _read() -> dict[str, Any]:
     try:
         data: dict[str, Any] = json.loads(CACHE_FILE.read_text())
         return data
-    except (FileNotFoundError, json.JSONDecodeError):
+    except FileNotFoundError, json.JSONDecodeError:
         return {}
 
 

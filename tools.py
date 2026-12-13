@@ -1254,7 +1254,7 @@ def _favorite(
     if kind == "sleep":
         try:
             minutes = int(entry.get("minutes", 0))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             minutes = 0
         if minutes not in sleeptimer.PRESETS_MIN:
             return None, f"sleep minutes must be one of {sleeptimer.PRESETS_MIN}"

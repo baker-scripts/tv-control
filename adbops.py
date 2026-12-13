@@ -543,7 +543,7 @@ def frame_to_jpeg(data: bytes) -> bytes | None:
     """None for a bad frame or a black one, which screencap must confirm."""
     try:
         raw = gzip.decompress(data)
-    except (OSError, EOFError, zlib.error):
+    except OSError, EOFError, zlib.error:
         return None
     if len(raw) != len(FRAME_HEADER) + FRAME_PIXEL_BYTES or not raw.startswith(
         FRAME_HEADER
@@ -649,7 +649,7 @@ async def send_key_fast(dev: dict[str, Any], key: str) -> dict[str, Any]:
                 raise DeviceError("adb shell has no stdin")
             stdin.write(f"input keyevent KEYCODE_{key}\n".encode())
             await stdin.drain()
-        except (BrokenPipeError, ConnectionResetError):
+        except BrokenPipeError, ConnectionResetError:
             _key_shells.pop(name, None)
             continue
         return {"sent": key, "via": "adb shell"}

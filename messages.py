@@ -159,7 +159,7 @@ def _log(device: str) -> Path | None:
 def _load(path: Path) -> list[dict[str, Any]]:
     try:
         rows = json.loads(path.read_text())
-    except (FileNotFoundError, json.JSONDecodeError):
+    except FileNotFoundError, json.JSONDecodeError:
         return []
     return rows if isinstance(rows, list) else []
 
