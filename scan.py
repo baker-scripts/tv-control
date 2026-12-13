@@ -46,7 +46,7 @@ async def _open(ip: str, port: int, sem: asyncio.Semaphore) -> bool:
         try:
             async with asyncio.timeout(PROBE_TIMEOUT_S):
                 _, writer = await asyncio.open_connection(ip, port)
-        except (OSError, TimeoutError):
+        except OSError, TimeoutError:
             return False
         writer.close()
         with contextlib.suppress(OSError):

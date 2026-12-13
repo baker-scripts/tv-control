@@ -194,7 +194,7 @@ def _rate_limited(what: str, name: str, data: dict[str, Any]) -> Response | None
 async def _body(request: Request) -> dict[str, Any]:
     try:
         data = await request.json()
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except json.JSONDecodeError, UnicodeDecodeError:
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -557,7 +557,7 @@ async def _api_post(request: Request, what: str, name: str) -> Response:
     if what == "sleeptimer":
         try:
             minutes = int(data.get("minutes", -1))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             minutes = -1
         return JSONResponse(await tools.do_sleep_timer(name, minutes))
     if what == "power":

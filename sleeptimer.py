@@ -17,7 +17,7 @@ def _read() -> dict[str, float]:
     try:
         data: dict[str, float] = json.loads(TIMERS_FILE.read_text())
         return data
-    except (FileNotFoundError, json.JSONDecodeError):
+    except FileNotFoundError, json.JSONDecodeError:
         return {}
 
 
