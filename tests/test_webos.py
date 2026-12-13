@@ -17,7 +17,7 @@ DEV = {"name": "lg-a", "type": "webos", "ip": "192.0.2.2", "site": "home"}
 
 
 class FakeTv:
-    instances: ClassVar[list["FakeTv"]] = []
+    instances: ClassVar[list[FakeTv]] = []
     fail: type[BaseException] | None = None
 
     def __init__(self, ip: str, key: str | None) -> None:
