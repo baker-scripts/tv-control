@@ -22,7 +22,7 @@ def run(coro: Any) -> Any:
 
 
 class FakeRemote:
-    instances: ClassVar[list["FakeRemote"]] = []
+    instances: ClassVar[list[FakeRemote]] = []
     fail_connect = False
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
