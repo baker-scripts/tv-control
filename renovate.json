@@ -3,12 +3,10 @@
   "description": "Self-contained Renovate config, public presets only.",
   "extends": [
     "config:best-practices",
+    "github>baker-scripts/.github:renovate-automerge",
     ":dependencyDashboard",
     ":semanticCommits",
     ":enableVulnerabilityAlertsWithLabel(security)"
-  ],
-  "schedule": [
-    "before 6am on sunday"
   ],
   "timezone": "Etc/UTC",
   "prHourlyLimit": 2,
