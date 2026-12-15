@@ -73,6 +73,16 @@
         "major",
         "review-required"
       ]
+    },
+    {
+      "description": "requires-python is the supported floor, not the newest Python release; a patch pin made the Dependency Graph reject >=3.15.3",
+      "matchManagers": [
+        "pep621"
+      ],
+      "matchDepTypes": [
+        "requires-python"
+      ],
+      "enabled": false
     }
   ],
   "lockFileMaintenance": {
