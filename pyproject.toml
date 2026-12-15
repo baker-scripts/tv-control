@@ -8,7 +8,7 @@ dependencies = [
     "uvicorn",
     "starlette",
     "pillow",
-    "apkutils==4.0.0",
+    "apkutils==4.1.0",
     "androidtvremote2>=0.3.3",
 ]
 

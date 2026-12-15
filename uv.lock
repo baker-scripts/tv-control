@@ -140,7 +140,7 @@ wheels = [
 
 [[package]]
 name = "apkutils"
-version = "4.0.0"
+version = "4.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "beautifulsoup4" },
@@ -150,9 +150,9 @@ dependencies = [
     { name = "pyftype" },
     { name = "pygments" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/27/4f/8ef021db91e407d75e555ef1dc1bb6cee078eb60ca9dba9379c4a09bcd3e/apkutils-4.0.0.tar.gz", hash = "sha256:5c9c392a160778da7f86a4d084a8e7705d47ff3fd12b14f11c5e5ec821c2fb55", size = 107100, upload-time = "2026-10-10T08:19:23.734Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/12/54/c16b5bdf48d52e702fd0da524666aaf5f3e11d6c4ca176f327516a574da6/apkutils-4.1.0.tar.gz", hash = "sha256:945e979f13a1e3afe2dca78f96f52003129b59a2b0171b8327ef87b6dd1e36c9", size = 108080, upload-time = "2026-11-27T09:06:12.391Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a4/ae/b55cf9a93b5fb2c1edd0bf6d90225c4b4fdfe71f6c7b7ef96c9de3ebda4e/apkutils-4.0.0-py3-none-any.whl", hash = "sha256:208724c446efa853cc17037398ff193a71c93b0adfc7c350c4547c2e7fbe8f5c", size = 114752, upload-time = "2026-10-10T08:19:21.036Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/a1/7bc563e034d80ecc6f4aa58a091a21e5129bae23498ff6fdf6c7f8bdc1f2/apkutils-4.1.0-py3-none-any.whl", hash = "sha256:e263de40bc0b69e9f59488edeb5e86fed3c24758ea4059d41b2b44bc3fb08a12", size = 115821, upload-time = "2026-11-27T09:06:09.275Z" },
 ]
 
 [[package]]
@@ -1137,7 +1137,7 @@ dev = [
 requires-dist = [
     { name = "aiowebostv", specifier = "==1.1.1" },
     { name = "androidtvremote2", specifier = ">=0.3.3" },
-    { name = "apkutils", specifier = "==4.0.0" },
+    { name = "apkutils", specifier = "==4.1.0" },
     { name = "mcp", specifier = "==2.3.0" },
     { name = "pillow" },
     { name = "starlette" },
