@@ -93,14 +93,15 @@ wheels = [
 
 [[package]]
 name = "aiowebostv"
-version = "1.1.1"
+version = "2.0.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
+    { name = "wakeonlan" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a8/cb/62f45d4ab09691f62b34755889ac07a61d838a8aa5758f87ac7376ff1f8b/aiowebostv-1.1.1.tar.gz", hash = "sha256:31f346889dc3f08d87cd1a3a15803202311fd4f1fe4602e36a356293e5bbe373", size = 31371, upload-time = "2026-11-21T21:50:27.989Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/10/34/404e1a425b8f78cf6c7df2da974acebd20acfb9752cccdb9fbc72a93506a/aiowebostv-2.0.3.tar.gz", hash = "sha256:f54742792e1cded9df15e156955d45f22e93d522c89c976f659fcfade59d8739", size = 48769, upload-time = "2026-12-12T22:13:14.034Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5b/db/9ce1b467a5c0b89e23e21b14642af15d669246fb23fa41fb7bed8f3b37a8/aiowebostv-1.1.1-py3-none-any.whl", hash = "sha256:26b1a96f381e4ed242c0b493e05b5921cc38dc097c4da755fbb1629757e7a4f7", size = 21478, upload-time = "2026-11-21T21:50:26.62Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/ee/55dfc28ed1659311e8f5473bba1f5d7f634809fc46b0ca7539e9a0a05ced/aiowebostv-2.0.3-py3-none-any.whl", hash = "sha256:b043247dcba94009243eeab84bade6666a241266955e313c326a81e3c24e9c3a", size = 28577, upload-time = "2026-12-12T22:13:12.715Z" },
 ]
 
 [[package]]
@@ -1135,7 +1136,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiowebostv", specifier = "==1.1.1" },
+    { name = "aiowebostv", specifier = "==2.0.3" },
     { name = "androidtvremote2", specifier = ">=0.3.3" },
     { name = "apkutils", specifier = "==4.1.0" },
     { name = "mcp", specifier = "==2.3.0" },
@@ -1185,6 +1186,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/da/34/30e9280707135d2cfc589dfff3cb796bd07a3aeb1a3e415ba09dd89d7bb4/uvicorn-0.54.0.tar.gz", hash = "sha256:a2e33cbfaa0306f8e6b0c13e0cb89d7d7a2da3e62b90c66e18c33d9807b28620", size = 112283, upload-time = "2026-09-25T06:52:37.601Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/38/0c/b54a4fdd7f90a3af8b02ebc9ce6712c2c208b7926a2f7bad95c33ebbe943/uvicorn-0.54.0-py3-none-any.whl", hash = "sha256:505bdb0f318731d45f1f712071fc781a8981f6847a31c902c9f5e652d4f67faf", size = 87427, upload-time = "2026-09-25T06:52:35.829Z" },
+]
+
+[[package]]
+name = "wakeonlan"
+version = "4.0.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/8f/16/69e4cdcce1be240667dfa2607f12e00d1c79e4606656327c4f1fb88fea40/wakeonlan-4.0.0.tar.gz", hash = "sha256:1cb30c4ae60f85ef289f4f7d4f703382ed19ba84103206dc5e2b1e51bec9f456", size = 5079, upload-time = "2026-06-28T09:23:15.711Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5c/80/ecebf7b1b32ebe4a10d72a09e21c4c76a2460fac159752ec9ab88508b7d0/wakeonlan-4.0.0-py3-none-any.whl", hash = "sha256:82c50fe0c8dbc4848b8398f48fd2d2ed5d4af363f3006279372d76513ef84505", size = 5882, upload-time = "2026-06-28T09:23:14.577Z" },
 ]
 
 [[package]]
