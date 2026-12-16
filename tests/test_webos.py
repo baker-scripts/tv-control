@@ -6,8 +6,13 @@ from types import SimpleNamespace
 from typing import Any, ClassVar
 from unittest.mock import AsyncMock
 
-import aiohttp
 import pytest
+from aiowebostv import (
+    WebOsTvCommandError,
+    WebOsTvConnectionError,
+    WebOsTvPairError,
+    WebOsTvRegistrationError,
+)
 
 import tools
 import webos
@@ -18,7 +23,7 @@ DEV = {"name": "lg-a", "type": "webos", "ip": "192.0.2.2", "site": "home"}
 
 class FakeTv:
     instances: ClassVar[list[FakeTv]] = []
-    fail: type[BaseException] | None = None
+    fail: type[BaseException] | BaseException | None = None
 
     def __init__(self, ip: str, key: str | None) -> None:
         self.client_key = "new-key"  # pragma: allowlist secret
@@ -37,7 +42,7 @@ class FakeTv:
 
     async def connect(self) -> None:
         if FakeTv.fail:
-            raise FakeTv.fail()
+            raise FakeTv.fail() if isinstance(FakeTv.fail, type) else FakeTv.fail
 
     async def disconnect(self) -> None:
         return None
@@ -133,11 +138,38 @@ def test_status_unreachable_after_retry() -> None:
     assert body["webos_state"] == "unreachable" and len(FakeTv.instances) == 2
 
 
-def test_ws_close_frame_is_retried() -> None:
+@pytest.mark.parametrize(
+    "exc",
+    [
+        WebOsTvConnectionError("Timed out connecting to wss://192.0.2.2:3001/"),
+        WebOsTvRegistrationError("Registration failed"),
+    ],
+)
+def test_v2_connect_errors_are_retried_then_unreachable(exc: Exception) -> None:
     paired()
-    FakeTv.fail = aiohttp.WSMessageTypeError
+    FakeTv.fail = exc
+    body = go(webos.status(DEV))
+    assert body["webos_state"] == "unreachable" and len(FakeTv.instances) == 2
+
+
+def test_handshake_close_is_retried_and_reports_standby() -> None:
+    paired()
+    FakeTv.fail = WebOsTvConnectionError(
+        "Connection closed during handshake: CLOSE 1008"
+    )
     body = go(webos.status(DEV))
     assert body["webos_state"] == "standby" and len(FakeTv.instances) == 2
+
+
+@pytest.mark.parametrize(
+    "exc", [WebOsTvPairError("Pairing failed"), WebOsTvCommandError("bad")]
+)
+def test_pair_and_command_errors_are_not_retried(exc: Exception) -> None:
+    paired()
+    FakeTv.fail = exc
+    with pytest.raises(DeviceError, match=type(exc).__name__):
+        go(webos.toast(DEV, "hi"))
+    assert len(FakeTv.instances) == 1
 
 
 def test_call_wraps_unexpected_errors() -> None:

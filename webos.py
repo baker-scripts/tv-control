@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import aiohttp
-from aiowebostv import WebOsClient
+from aiowebostv import WebOsClient, WebOsTvConnectionError
 
 import inputs
 from inventory import DeviceError, load_sites, run
@@ -21,8 +21,11 @@ WEBOS_TIMEOUT_S = 15
 WEBOS_PAIR_TIMEOUT_S = 60
 WOL_TIMEOUT_S = 20
 RETRY_DELAY_S = 1.0
-# WSMessageTypeError is a TypeError: the TV closes the handshake with 1008 while in standby.
-RETRYABLE = (TimeoutError, OSError, aiohttp.ClientError, aiohttp.WSMessageTypeError)
+# aiowebostv 2 wraps every connect failure in WebOsTvConnectionError, which is not an OSError.
+RETRYABLE = (TimeoutError, OSError, aiohttp.ClientError, WebOsTvConnectionError)
+# A TV in standby closes the handshake; aiowebostv 2 words it "Connection closed during handshake".
+HANDSHAKE_CLOSED = "Connection closed during handshake"
+STANDBY_MARK = "handshake closed by the TV"
 MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 TOAST_MAX_CHARS = 200
 
@@ -95,8 +98,11 @@ async def call[T](dev: dict[str, Any], fn: Callable[[WebOsClient], Awaitable[T]]
             raise
         except RETRYABLE as exc:
             if attempt == 2:
+                mark = (
+                    STANDBY_MARK if HANDSHAKE_CLOSED in str(exc) else type(exc).__name__
+                )
                 raise DeviceError(
-                    f"webOS call timed out after one reconnect ({type(exc).__name__})"
+                    f"webOS call timed out after one reconnect ({mark})"
                 ) from None
             await asyncio.sleep(RETRY_DELAY_S)
         except Exception as exc:  # noqa: BLE001 - aiowebostv raises aiohttp, pairing, and command errors
@@ -162,7 +168,7 @@ async def status(dev: dict[str, Any]) -> dict[str, Any]:
     try:
         return await call(dev, read)
     except DeviceError as exc:
-        state = "standby" if "WSMessageTypeError" in str(exc) else "unreachable"
+        state = "standby" if STANDBY_MARK in str(exc) else "unreachable"
         return {"webos_state": state, "detail": str(exc)}
 
 
