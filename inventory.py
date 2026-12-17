@@ -2,8 +2,10 @@
 
 import asyncio
 import contextlib
+import difflib
 import json
 import os
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -173,15 +175,35 @@ def require_capability(dev: dict[str, Any], cap: str) -> None:
         )
 
 
+def _words(text: str) -> set[str]:
+    return {w for w in re.split(r"[^a-z0-9]+", text.lower()) if w}
+
+
+def unknown_device_message(name: str, devices: list[dict[str, Any]]) -> str:
+    """The error text for a name that is not in devices.yml: near matches, then every active name."""
+    active = [str(d.get("name")) for d in devices if is_active(d) and d.get("name")]
+    asked = _words(name)
+    near = [
+        str(d["name"])
+        for d in devices
+        if is_active(d)
+        and asked
+        and asked <= _words(f"{d.get('name', '')} {d.get('label', '')}")
+    ] or difflib.get_close_matches(name.lower(), active, n=3, cutoff=0.8)
+    hint = f"did you mean {', '.join(near)}? " if near else ""
+    return f"unknown device {name!r}; {hint}valid: {', '.join(active)}"
+
+
 async def get_device(name: str) -> dict[str, Any]:
-    for dev in await load_devices():
+    devices = await load_devices()
+    for dev in devices:
         if dev.get("name") == name:
             if dev.get("status") == "pending":
                 raise DeviceError(f"{name} is status: pending in devices.yml")
             if not dev.get("ip"):
                 raise DeviceError(f"{name} has no ip in devices.yml yet (pending)")
             return dev
-    raise DeviceError(f"unknown device {name!r}; call list_devices")
+    raise DeviceError(unknown_device_message(name, devices))
 
 
 @contextlib.asynccontextmanager

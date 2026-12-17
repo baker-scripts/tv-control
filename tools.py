@@ -2005,7 +2005,7 @@ async def list_devices() -> dict[str, list[dict[str, Any]]]:
 
 @mcp.tool()
 async def device_status(device: str) -> dict[str, Any]:
-    """Return live status: ADB state, foreground window, and SmartTube version; or webOS power, app, and volume."""
+    """Return live status: ADB state, foreground window, SmartTube version, and every media session (package, state, position_ms, title, foreground); or webOS power, app, and volume."""
     return await do_status(device)
 
 
