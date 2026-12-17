@@ -229,11 +229,15 @@ async def status(dev: dict[str, Any]) -> dict[str, Any]:
     body["smarttube_version"] = match.group(1) if match else None
     body["ip_alert"] = await ip_alert(dev, serial)
     try:
-        body["playback"] = playback_state(
-            parse_sessions(await read(serial, SESSIONS_READ))
-        )
+        sessions = parse_sessions(await read(serial, SESSIONS_READ))
     except DeviceError:
         body["playback"] = None
+        body["sessions"] = None
+        return body
+    match = FOCUS_PKG_RE.search(body["foreground"] or "")
+    front = match[1] if match else None
+    body["playback"] = playback_state(sessions)
+    body["sessions"] = [{**s, "foreground": s["package"] == front} for s in sessions]
     return body
 
 
@@ -315,6 +319,9 @@ HEALTH_READS = {
 
 
 PLAYBACK_STATE_RE = re.compile(r"PlaybackState \{state=(\d+)(?=[,\s}])")
+POSITION_RE = re.compile(r"[,{ ]position=(\d+)")
+SPEED_RE = re.compile(r"[,{ ]speed=(-?\d+(?:\.\d+)?)")
+FOCUS_PKG_RE = re.compile(r"([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/")
 
 
 def is_awake(power_dump: str) -> bool | None:
@@ -390,6 +397,8 @@ def parse_sessions(dump: str) -> list[dict[str, Any]]:
                     "package": text.removeprefix("package="),
                     "active": None,
                     "state": None,
+                    "position_ms": None,
+                    "speed": None,
                     "title": None,
                     "description": None,
                 }
@@ -403,6 +412,10 @@ def parse_sessions(dump: str) -> list[dict[str, Any]]:
             if match:
                 code = int(match.group(1))
                 sessions[-1]["state"] = PLAYBACK_STATE_NAMES.get(code, str(code))
+            position = POSITION_RE.search(text)
+            speed = SPEED_RE.search(text)
+            sessions[-1]["position_ms"] = int(position[1]) if position else None
+            sessions[-1]["speed"] = float(speed[1]) if speed else None
         elif text.startswith("metadata:"):
             match = re.search(r"description=(.*)$", text)
             if match:
