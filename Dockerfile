@@ -1,7 +1,7 @@
 # tv-control talks to an ADB server on 127.0.0.1:5037 that other containers may share.
 # An adb client of another version kills and restarts that server, so keep ANDROID_TOOLS (and the
 # Alpine release that ships it) equal to the adb version of any other container on the same server.
-FROM mirror.gcr.io/library/python:3.15-alpine3.25@sha256:f45f653bdb4fe612ace86462b88f185fbcd54d2a000bff80be87fc09e1605732
+FROM mirror.gcr.io/library/python:3.15-alpine3.25@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
 ARG ANDROID_TOOLS=37.0.0_p1-r0
 # ssh (the WoL relay) refuses a uid with no passwd entry, so the image names the runtime user.
 # Run the container as TV_UID:TV_GID, or mount a passwd entry for another uid.
