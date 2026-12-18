@@ -239,8 +239,8 @@ async def do_status(device: str) -> dict[str, Any]:
             }
         relay = None
         if dev["type"] == "webos":
-            relay = ((await load_sites()).get(str(dev.get("site"))) or {}).get(
-                "wol_relay"
+            relay = webos.wol_via(
+                ((await load_sites()).get(str(dev.get("site"))) or {}).get("wol_relay")
             )
         return {
             "type": dev["type"],

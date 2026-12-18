@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 DEVICES_FILE = Path(os.environ.get("DEVICES_FILE", "/scripts/devices.yml"))
+# Set TV_SITE to load only that site's devices (one instance per site); empty loads all.
+TV_SITE = os.environ.get("TV_SITE", "").strip()
 DEFAULT_TIMEOUT_S = 20
 # A caller waits this long for a device another action holds, then gets "busy".
 LOCK_WAIT_S = 30
@@ -136,11 +138,17 @@ async def _yq(expr: str) -> Any:
 
 
 async def load_devices() -> list[dict[str, Any]]:
-    return await _yq(".devices") or []
+    devices: list[dict[str, Any]] = await _yq(".devices") or []
+    if TV_SITE:
+        devices = [d for d in devices if d.get("site") == TV_SITE]
+    return devices
 
 
 async def load_sites() -> dict[str, dict[str, Any]]:
-    return await _yq(".sites // {}") or {}
+    sites: dict[str, dict[str, Any]] = await _yq(".sites // {}") or {}
+    if TV_SITE:
+        sites = {k: v for k, v in sites.items() if k == TV_SITE}
+    return sites
 
 
 def is_active(dev: dict[str, Any]) -> bool:
