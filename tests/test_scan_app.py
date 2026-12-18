@@ -349,3 +349,38 @@ def test_netflix_package_has_label_fallback() -> None:
     from appcache import app_title
 
     assert app_title("com.netflix.ninja") == "Netflix"
+
+
+SITES_FILE = """
+sites:
+  home: {cidr: 192.0.2.0/24}
+  cabin: {cidr: 198.51.100.0/24}
+devices:
+  - {name: lg-a, type: webos, ip: 192.0.2.2, site: home}
+  - {name: lg-b, type: webos, ip: 198.51.100.2, site: cabin}
+"""
+
+
+def test_tv_site_loads_only_that_sites_devices(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = tmp_path / "devices.yml"
+    path.write_text(SITES_FILE)
+    monkeypatch.setattr(inventory, "DEVICES_FILE", path)
+    monkeypatch.setattr(inventory, "TV_SITE", "home")
+    assert [d["name"] for d in run(inventory.load_devices())] == ["lg-a"]
+    assert list(run(inventory.load_sites())) == ["home"]
+    assert run(inventory.get_device("lg-a"))["site"] == "home"
+    with pytest.raises(DeviceError, match="unknown device"):
+        run(inventory.get_device("lg-b"))
+
+
+def test_no_tv_site_loads_every_device(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    path = tmp_path / "devices.yml"
+    path.write_text(SITES_FILE)
+    monkeypatch.setattr(inventory, "DEVICES_FILE", path)
+    monkeypatch.setattr(inventory, "TV_SITE", "")
+    assert [d["name"] for d in run(inventory.load_devices())] == ["lg-a", "lg-b"]
+    assert set(run(inventory.load_sites())) == {"home", "cabin"}

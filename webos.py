@@ -5,6 +5,7 @@ import contextlib
 import json
 import os
 import re
+import socket
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any, cast
@@ -17,6 +18,11 @@ from inventory import DeviceError, load_sites, run
 
 WEBOS_KEYS_FILE = Path(os.environ.get("WEBOS_KEYS_FILE", "/config/webos-keys.json"))
 WOL_KEY = Path(os.environ.get("WOL_KEY_FILE", "/config/wol-ssh/id_ed25519"))
+# WOL_MODE=local sends the magic packet from this container (host network or a broadcast-capable
+# network) instead of through the site's ssh wol_relay.
+WOL_MODE = os.environ.get("WOL_MODE", "relay").strip().lower()
+WOL_BROADCAST = os.environ.get("WOL_BROADCAST", "255.255.255.255")
+WOL_PORT = int(os.environ.get("WOL_PORT", "9"))
 WEBOS_TIMEOUT_S = 15
 WEBOS_PAIR_TIMEOUT_S = 60
 WOL_TIMEOUT_S = 20
@@ -181,6 +187,18 @@ async def pair(dev: dict[str, Any]) -> dict[str, Any]:
     return {"paired": True}
 
 
+def wol_via(relay: str | None) -> str | None:
+    """Wake path label for status: the relay in relay mode, "local" in local mode."""
+    return "local" if WOL_MODE == "local" else relay
+
+
+def _send_magic_packet(mac: str) -> None:
+    packet = b"\xff" * 6 + bytes.fromhex(mac.replace(":", "")) * 16
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.sendto(packet, (WOL_BROADCAST, WOL_PORT))
+
+
 async def wake(dev: dict[str, Any]) -> dict[str, Any]:
     """Send a magic packet from the site's WoL relay; a packet from the server does not cross a routed link."""
     mac = str(dev.get("mac") or "")
@@ -190,6 +208,16 @@ async def wake(dev: dict[str, Any]) -> dict[str, Any]:
             cause="WoL needs the TV's MAC address.",
             next_step="Add mac: to the device in devices.yml.",
         )
+    if WOL_MODE == "local":
+        try:
+            _send_magic_packet(mac)
+        except OSError as exc:
+            raise DeviceError(
+                f"local WoL failed: {exc}",
+                cause="The container could not send a broadcast packet.",
+                next_step="Run the container on the host network, or set WOL_BROADCAST to the LAN broadcast address.",
+            ) from None
+        return {"wol_sent": mac, "via": "local"}
     relay = ((await load_sites()).get(str(dev.get("site"))) or {}).get("wol_relay")
     if not relay:
         raise DeviceError(

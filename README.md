@@ -42,6 +42,9 @@ The panel is meant to sit behind a reverse proxy with forward auth (built and te
 | `TV_PANEL_URL` | `the panel URL` | Public panel URL, shown in error messages. |
 | `PLEX_RESTART_SOCKET` | (unset) | Unix socket of the host unit that restarts Plex. Unset hides the admin Restart Plex button. |
 | `TS_IP` | (unset) | Extra bind address (for example a Tailscale IP) next to 127.0.0.1. Bound with `IP_FREEBIND`, so it may come up later. |
+| `TV_SITE` | (unset) | Load only `devices[]` and `sites` with this site key, so one instance serves one site. Unset loads all. |
+| `WOL_MODE` | `relay` | `relay` sends WoL over ssh through `sites.<site>.wol_relay`. `local` broadcasts the magic packet from the container (needs host network or a broadcast-capable network; no ssh key). |
+| `WOL_BROADCAST`, `WOL_PORT` | `255.255.255.255`, `9` | Target of the local magic packet. Set `WOL_BROADCAST` to the LAN's directed broadcast address when the limited broadcast does not leave the interface. |
 | `PANEL_PORT` | `8011` | Panel and `/healthz`. |
 | `MCP_PORT` | `8012` | MCP streamable HTTP at `/mcp`. |
 | `DEVICES_FILE` | `/scripts/devices.yml` | Device inventory. |

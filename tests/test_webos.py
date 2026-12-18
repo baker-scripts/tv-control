@@ -310,3 +310,46 @@ def test_health_all_fans_out(monkeypatch: pytest.MonkeyPatch) -> None:
     devices = [{"name": "a", "ip": "192.0.2.1"}, {"name": "b", "ip": "192.0.2.2"}]
     monkeypatch.setattr(tools, "load_devices", AsyncMock(return_value=devices))
     assert go(tools.health("all")) == {"devices": [{"ok": True}, {"ok": True}]}
+
+
+def test_local_wol_sends_magic_packet_without_relay_or_ssh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import socket
+
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    rx.bind(("127.0.0.1", 0))
+    rx.settimeout(2)
+    monkeypatch.setattr(webos, "WOL_MODE", "local")
+    monkeypatch.setattr(webos, "WOL_BROADCAST", "127.0.0.1")
+    monkeypatch.setattr(webos, "WOL_PORT", rx.getsockname()[1])
+    monkeypatch.setattr(webos, "load_sites", AsyncMock(return_value={}))
+    ssh = AsyncMock(return_value=(0, b"", ""))
+    monkeypatch.setattr(webos, "run", ssh)
+    dev = {**DEV, "mac": "aa:bb:cc:dd:ee:ff"}
+    try:
+        assert go(webos.wake(dev)) == {
+            "wol_sent": "aa:bb:cc:dd:ee:ff",
+            "via": "local",
+        }
+        packet, _ = rx.recvfrom(512)
+    finally:
+        rx.close()
+    assert packet == b"\xff" * 6 + bytes.fromhex("aabbccddeeff") * 16
+    ssh.assert_not_called()
+
+
+def test_local_wol_still_needs_a_valid_mac(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(webos, "WOL_MODE", "local")
+    with pytest.raises(DeviceError, match="no valid mac"):
+        go(webos.wake(DEV))
+
+
+def test_relay_mode_is_the_default() -> None:
+    assert webos.WOL_MODE == "relay"
+
+
+def test_wol_via_names_the_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert webos.wol_via("wol@relay") == "wol@relay"
+    monkeypatch.setattr(webos, "WOL_MODE", "local")
+    assert webos.wol_via(None) == "local"
