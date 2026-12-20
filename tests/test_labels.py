@@ -378,3 +378,16 @@ def test_list_apps_stops_pulling_at_the_budget_and_reuses_cached_labels(
     assert {a["id"]: a["title"] for a in apps}["a.one"] == "A.ONE"
     apps, partial = run(adbops.list_apps(FIRE, budget_s=5))
     assert partial is False and pulls == ["a.one", "a.three", "a.two"]
+
+
+def test_a_label_miss_is_not_retried_for_a_week() -> None:
+    """A system package with no readable label cost a pull on every hourly read."""
+    appcache.put_label("d", "com.android.documentsui", None, now=0)
+    assert appcache.cached_label("d", "com.android.documentsui", now=7200) == (
+        True,
+        None,
+    )
+    assert appcache.cached_label("d", "com.android.documentsui", now=8 * 86400) == (
+        False,
+        None,
+    )

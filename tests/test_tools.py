@@ -1168,3 +1168,91 @@ def test_plex_idle_does_not_hide_another_app_playing(
         None,
     )
     assert "in_use" in run(tools.in_use_refusal("shield-a", False))["error"]
+
+
+# Warm label cache: a periodic refresh keeps reads on the cache
+
+
+def _warm_devices(
+    monkeypatch: pytest.MonkeyPatch, devs: list[dict[str, Any]]
+) -> list[str]:
+    calls: list[str] = []
+
+    async def load() -> list[dict[str, Any]]:
+        return devs
+
+    async def fake_refresh(device: str) -> dict[str, Any]:
+        calls.append(device)
+        return {"device": device, "refreshed": ["apps"]}
+
+    monkeypatch.setattr(tools, "load_devices", load)
+    monkeypatch.setattr(tools, "refresh_lists", fake_refresh)
+    tools._warm_attempts.clear()
+    return calls
+
+
+def test_warm_refreshes_missing_partial_and_aging_entries_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 1_000_000.0
+    pending = {**SHIELD, "name": "pend", "status": "pending"}
+    devs = [
+        {**SHIELD, "name": "none"},
+        {**SHIELD, "name": "fresh"},
+        {**SHIELD, "name": "old"},
+        {**SHIELD, "name": "part"},
+        pending,
+        {**SHIELD, "name": "noip", "ip": ""},
+    ]
+    appcache.put("fresh", "apps", [], now=now - 60)
+    appcache.put("old", "apps", [], now=now - tools.WARM_REFRESH_S - 1)
+    appcache.put("part", "apps", [], now=now - 60, partial=True)
+    calls = _warm_devices(monkeypatch, devs)
+    assert run(tools.warm_lists_once(now)) == ["none", "old", "part"]
+    assert calls == ["none", "old", "part"]
+
+
+def test_warm_backs_off_a_failing_device(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    async def load() -> list[dict[str, Any]]:
+        return [{**SHIELD, "name": "down"}]
+
+    async def failing(device: str) -> dict[str, Any]:
+        calls.append(device)
+        return {"device": device, "error": "adb offline"}
+
+    monkeypatch.setattr(tools, "load_devices", load)
+    monkeypatch.setattr(tools, "refresh_lists", failing)
+    tools._warm_attempts.clear()
+    run(tools.warm_lists_once(100.0))
+    run(tools.warm_lists_once(100.0 + tools.WARM_FAIL_RETRY_S - 1))
+    assert calls == ["down"]
+    run(tools.warm_lists_once(100.0 + tools.WARM_FAIL_RETRY_S + 1))
+    assert calls == ["down", "down"]
+
+
+def test_warm_pass_survives_a_raising_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def load() -> list[dict[str, Any]]:
+        return [{**SHIELD, "name": "a"}, {**SHIELD, "name": "b"}]
+
+    seen: list[str] = []
+
+    async def boom(device: str) -> dict[str, Any]:
+        seen.append(device)
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(tools, "load_devices", load)
+    monkeypatch.setattr(tools, "refresh_lists", boom)
+    tools._warm_attempts.clear()
+    run(tools.warm_lists_once(5.0))
+    assert seen == ["a", "b"]
+
+
+def test_app_runs_the_warm_loop_in_its_lifespan() -> None:
+    import inspect
+
+    import app
+
+    assert "warm_loop()" in inspect.getsource(app.build_app)
+    assert app.WARM_POLL_S <= tools.WARM_PARTIAL_RETRY_S
