@@ -14,7 +14,8 @@ CACHE_FILE = Path(os.environ.get("APP_CACHE_FILE", "/config/app-cache.json"))
 TTL_S = 24 * 3600
 # A partial app list (some labels unread) is refreshed soon so the labels fill in.
 PARTIAL_TTL_S = 300
-LABEL_MISS_RETRY_S = 3600
+# A package with no readable label (a system package) cost a pull on every retry; retry weekly.
+LABEL_MISS_RETRY_S = 7 * 24 * 3600
 
 FALLBACK_LABELS = {
     "com.plexapp.android": "Plex",

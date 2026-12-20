@@ -6,6 +6,7 @@ the panel calls them with real=True; the MCP tools always pass real=False (dry-r
 
 import asyncio
 import io
+import logging
 import os
 import re
 import time
@@ -43,6 +44,7 @@ from inventory import (
     run,
 )
 
+log = logging.getLogger("tv-control")
 SCRIPTS_DIR = Path(os.environ.get("SCRIPTS_DIR", "/scripts"))
 SCRIPT_TIMEOUT_S = 900
 SCRIPT_TAIL_LINES = 200
@@ -1041,6 +1043,44 @@ async def refresh_lists(device: str) -> dict[str, Any]:
         return {"refreshed": sorted(lists), **({"partial": True} if partial else {})}
 
     return await guarded(device, act, locked=False)
+
+
+# Keep every device's list and labels warm so a read is a cache hit, never a 20 s refresh.
+WARM_REFRESH_S = 12 * 3600
+WARM_PARTIAL_RETRY_S = 300
+WARM_FAIL_RETRY_S = 3600
+# device -> (time of the last warm refresh, whether it succeeded)
+_warm_attempts: dict[str, tuple[float, bool]] = {}
+
+
+def _warm_due(device: str, now: float) -> bool:
+    last = _warm_attempts.get(device)
+    if last is not None:
+        gap = WARM_PARTIAL_RETRY_S if last[1] else WARM_FAIL_RETRY_S
+        if now - last[0] < gap:
+            return False
+    entry = appcache.get(device, "apps")
+    if entry is None or entry.get("partial"):
+        return True
+    return bool(now - entry["fetched_at"] > WARM_REFRESH_S)
+
+
+async def warm_lists_once(now: float | None = None) -> list[str]:
+    """Refresh each active device whose app list is missing, partial, or older than WARM_REFRESH_S; return the names tried."""
+    now = time.time() if now is None else now
+    tried = []
+    for dev in await load_devices():
+        name = dev["name"]
+        if not is_active(dev) or not _warm_due(name, now):
+            continue
+        tried.append(name)
+        try:
+            body = await refresh_lists(name)
+            _warm_attempts[name] = (now, "error" not in body)
+        except Exception:
+            log.exception("warm refresh failed for %s", name)
+            _warm_attempts[name] = (now, False)
+    return tried
 
 
 def _refresh_in_background(device: str) -> None:

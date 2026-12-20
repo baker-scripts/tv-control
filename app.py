@@ -48,6 +48,7 @@ HOST_CONFIG_DIR = os.environ.get("HOST_CONFIG_DIR", "/config")
 TAILNET_GRACE_S = 300
 CLI_TIMEOUT_S = 960
 TIMER_POLL_S = 10
+WARM_POLL_S = 300
 # Linux IP_FREEBIND: bind TS_IP before tailscaled assigns it.
 IP_FREEBIND = getattr(socket, "IP_FREEBIND", 15)
 
@@ -137,6 +138,17 @@ async def timer_loop() -> None:
         await asyncio.sleep(TIMER_POLL_S)
 
 
+async def warm_loop() -> None:
+    """Keep each device's app list and labels cached, so a read never waits on a live refresh."""
+    while True:
+        try:
+            for device in await tools.warm_lists_once():
+                log.info("warm refresh tried for %s", device)
+        except Exception:
+            log.exception("warm refresh sweep failed")
+        await asyncio.sleep(WARM_POLL_S)
+
+
 def build_app() -> Any:
     hosts = [f"{h}:{MCP_PORT}" for h in ("127.0.0.1", "localhost", TS_IP) if h]
     mcp_app = bearer_guard(
@@ -159,11 +171,13 @@ def build_app() -> Any:
     async def lifespan(_: Starlette) -> AsyncIterator[None]:
         # Mounted MCP apps never run their own lifespan; the top app must enter it.
         timers = asyncio.create_task(timer_loop())
+        warm = asyncio.create_task(warm_loop())
         try:
             async with mcp.session_manager.run():
                 yield
         finally:
             timers.cancel()
+            warm.cancel()
 
     web = Starlette(
         routes=[Route("/healthz", healthz), *panel.ROUTES],
