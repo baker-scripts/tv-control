@@ -15,7 +15,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "mypy>=2.5.0",
-    "playwright==1.66.0",
+    "playwright==1.66.1",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff==0.17.8",
