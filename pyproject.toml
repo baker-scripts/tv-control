@@ -4,7 +4,7 @@ version = "0.0.0"
 requires-python = ">=3.15"
 dependencies = [
     "aiowebostv==2.0.3",
-    "mcp==2.3.0",
+    "mcp==2.4.0",
     "uvicorn",
     "starlette",
     "pillow",
