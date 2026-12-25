@@ -14,6 +14,7 @@ from typing import Any
 PLEX_PREFIX = "com.plexapp."
 TIMEOUT_S = 8
 NOTHING = "Plex open, nothing playing"
+NO_PLAYER = "Plex open, no matching player found"
 
 
 class PlexLookupError(Exception):
@@ -124,10 +125,11 @@ async def session_for_device(names: list[str | None]) -> dict[str, Any] | None:
 async def now_playing(names: list[str | None]) -> dict[str, Any]:
     """Fields for a status body: now_playing text and plex_session, or a plain reason."""
     try:
-        session = await session_for_device(names)
+        sessions = await asyncio.to_thread(_fetch_sessions)
     except PlexLookupError as exc:
         return {"now_playing": f"Plex open (now-playing lookup unavailable: {exc})"}
+    session = match_session(sessions, names)
     if session is None:
-        return {"now_playing": NOTHING, "plex_session": None}
+        return {"now_playing": NO_PLAYER if sessions else NOTHING, "plex_session": None}
     info = describe(session)
     return {"now_playing": summary(info), "plex_session": info}

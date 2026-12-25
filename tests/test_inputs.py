@@ -196,3 +196,27 @@ def test_input_key_accepts_the_keycode_prefix(monkeypatch: pytest.MonkeyPatch) -
     body = asyncio.run(adbops.set_input_key(FIRE, "KEYCODE_TV_INPUT_HDMI_2"))
     assert body["input_set"] == "TV_INPUT_HDMI_2"
     assert sent[0][-1] == "KEYCODE_TV_INPUT_HDMI_2"
+
+
+@pytest.mark.parametrize("query", ["hdmi1", "HDMI 1", "Cable Box", "cable"])
+def test_missing_pinned_input_never_switches_to_a_similar_name(query: str) -> None:
+    dev = {
+        **FIRE,
+        "inputs": {"hdmi1": "Cable Box"},
+        "input_ids": {"hdmi1": "com.example.tis/.HdmiInputService/HW9"},
+        "input_aliases": {"cable": "hdmi1"},
+    }
+    listed = inputs.parse_android(ANDROID_DUMP)
+    listed[1]["names"].append("Cable Box")
+    found = inputs.with_config(dev, listed)
+    with pytest.raises(inputs.InputRefusal, match="unknown_input.*does not list it"):
+        inputs.resolve(dev, query, found)
+
+
+@pytest.mark.parametrize(
+    "pins", [{}, {"hdmi1": "com.example.tis/.HdmiInputService/HW2"}]
+)
+def test_unpinned_or_present_pin_still_resolves_by_name(pins: dict[str, str]) -> None:
+    dev = {**FIRE, "inputs": {"hdmi1": "Cable Box"}, "input_ids": pins}
+    found = inputs.with_config(dev, inputs.parse_android(ANDROID_DUMP))
+    assert inputs.resolve(dev, "HDMI 1", found)["port"] == 1
