@@ -79,7 +79,7 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> list[tuple[str, 
     async def denied() -> list[str]:
         return ["netflix"]
 
-    async def idle(dev: dict[str, Any], person: bool = False) -> bool:
+    async def idle(dev: dict[str, Any]) -> bool:
         return False
 
     def recorder(name: str) -> Any:
@@ -266,7 +266,7 @@ def test_ambiguous_input_returns_candidates(
 def test_in_use_refuses_unless_forced(
     monkeypatch: pytest.MonkeyPatch, isolated: list[tuple[str, Any]]
 ) -> None:
-    async def busy(dev: dict[str, Any], person: bool = False) -> bool:
+    async def busy(dev: dict[str, Any]) -> bool:
         return dev["name"] == "box-a"
 
     monkeypatch.setattr(tools, "device_busy", busy)

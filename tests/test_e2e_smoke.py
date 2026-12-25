@@ -104,6 +104,7 @@ def server() -> Iterator[str]:
         "in_use_refusal",
         AsyncMock(return_value={"error": "in_use: someone may be watching"}),
     )
+    mp.setattr(panel.tools, "do_open_app", AsyncMock(return_value={"confirmed": True}))
     mp.setattr(
         panel.tools,
         "do_go_home",
@@ -174,7 +175,7 @@ def test_oled_black_toggle_persists(server: str, browser: Browser) -> None:
     context.close()
 
 
-def test_now_on_in_use_notice_and_build_footer(server: str, browser: Browser) -> None:
+def test_home_runs_at_once_while_the_tv_plays(server: str, browser: Browser) -> None:
     context = browser.new_context(
         viewport={"width": 375, "height": 812}, extra_http_headers=HEADERS
     )
@@ -183,16 +184,8 @@ def test_now_on_in_use_notice_and_build_footer(server: str, browser: Browser) ->
     card = page.locator('.device[data-dev="shield-a"]')
     card.locator(".foreground", has_text="Plex · Playing · The Matrix").wait_for()
     card.locator('[data-act="home"]').click()
-    notice = card.locator(".notice")
-    notice.wait_for(state="visible")
-    assert "Someone may be watching this TV." in notice.inner_text()
-    assert notice.evaluate("d => d.matches(':modal')")
-    page.keyboard.press("Escape")
-    notice.wait_for(state="hidden")
-    card.locator('[data-act="home"]').click()
-    notice.wait_for(state="visible")
-    notice.locator(".anyway").click()
     page.locator("#snackbar", has_text="The home screen is showing.").wait_for()
+    assert page.locator("dialog[open]").count() == 0
     assert "built" in page.inner_text("#build")
     context.close()
 
@@ -237,22 +230,6 @@ def test_favorites_row_hides_netflix_and_uses_guarded_routes(
     other = page.locator('.device[data-dev="lg-a"] .favorites')
     assert other.count() == 1 and other.is_hidden()
     card.locator(".favorites button", has_text="Plex").click()
-    card.locator(".notice").wait_for(state="visible")
-    assert "Someone may be watching this TV." in card.locator(".notice").inner_text()
-    context.close()
-
-
-def test_in_use_dialog_shows_what_is_on(server: str, browser: Browser) -> None:
-    context = browser.new_context(
-        viewport={"width": 375, "height": 812}, extra_http_headers=HEADERS
-    )
-    page = context.new_page()
-    page.goto(server + "/#device=shield-a")
-    card = page.locator('.device[data-dev="shield-a"]')
-    card.locator(".foreground", has_text="Plex · Playing · The Matrix").wait_for()
-    card.locator('[data-act="home"]').click()
-    notice = card.locator(".notice")
-    notice.wait_for(state="visible")
-    assert "On now: Plex · Playing · The Matrix" in notice.inner_text()
-    page.keyboard.press("Escape")
+    page.locator("#snackbar", has_text="Plex is open on the TV.").wait_for()
+    assert page.locator("dialog[open]").count() == 0
     context.close()

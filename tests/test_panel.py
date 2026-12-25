@@ -685,40 +685,96 @@ def one_tap(monkeypatch: pytest.MonkeyPatch) -> dict[str, AsyncMock]:
         "do_go_home": AsyncMock(return_value={"confirmed": True}),
         "do_open_app": AsyncMock(return_value={"confirmed": True}),
         "do_what_is_on": AsyncMock(return_value={"app": "x", "playing": False}),
-        "in_use_refusal": AsyncMock(
-            return_value={
-                "device": "mock-tv",
-                "error": "in_use: someone may be watching",
-            }
-        ),
     }
     for verb, mock in mocks.items():
         monkeypatch.setattr(panel.tools, verb, mock)
     return mocks
 
 
+# Every button on a device card, with the do_* function its route runs.
+PERSON_BUTTONS = [
+    ("home", {}, "do_go_home"),
+    ("open", {"app": "com.plexapp.android"}, "do_open_app"),
+    ("launch", {"app": "com.webos.app.hdmi1"}, "do_launch"),
+    ("key", {"key": "HOME"}, "do_key"),
+    ("key", {"key": "VOLUME_UP"}, "do_key"),
+    ("key", {"key": "DPAD_CENTER", "long_press": True}, "do_key"),
+    ("key", {"key": "WAKEUP"}, "do_key"),
+    ("key", {"key": "SLEEP", "confirm": "mock-tv"}, "do_key"),
+    ("power", {"state": "off", "confirm": "mock-tv"}, "do_power"),
+    ("power", {"state": "on"}, "do_power"),
+    ("wake", {}, "do_wake"),
+    ("input", {"input": "HDMI_1"}, "do_set_input"),
+    ("text", {"text": "hello"}, "do_text"),
+    ("sleeptimer", {"minutes": 30}, "do_sleep_timer"),
+    ("toast", {"message": "hi"}, "do_toast"),
+    ("findremote", {}, "do_find_remote"),
+    ("reboot", {}, "do_reboot"),
+]
+
+
+@pytest.mark.parametrize("readable", [True, False])
+@pytest.mark.parametrize(("what", "body", "verb"), PERSON_BUTTONS)
+def test_a_person_is_never_refused_while_the_tv_and_its_shield_play(
+    monkeypatch: pytest.MonkeyPatch,
+    what: str,
+    body: dict[str, Any],
+    verb: str,
+    readable: bool,
+) -> None:
+    tv = {**DEVICES[0], "ip": "192.0.2.1"}
+    box = {"name": "box", "type": "shield", "ip": "192.0.2.2", "paired_tv": "mock-tv"}
+
+    async def busy(*_: Any, **__: Any) -> bool:
+        if not readable:
+            raise panel.DeviceError("adb state is 'offline', not device")
+        return True
+
+    monkeypatch.setattr(panel.tools, "get_device", AsyncMock(return_value=tv))
+    monkeypatch.setattr(panel.tools, "load_devices", AsyncMock(return_value=[tv, box]))
+    monkeypatch.setattr(panel.tools, "device_busy", busy)
+    refusal = asyncio.run(panel.tools.in_use_refusal("mock-tv", False))
+    assert refusal is not None and refusal["error"].startswith("in_use")
+    do = AsyncMock(return_value={"ok": True})
+    monkeypatch.setattr(panel.tools, verb, do)
+    resp = call(what, body)
+    assert resp.status_code == 200
+    assert json.loads(resp.body) == {"ok": True}
+    do.assert_awaited_once()
+
+
 @pytest.mark.parametrize(
-    "what,body,verb",
+    ("call_verb", "verb"),
     [
-        ("home", {}, "do_go_home"),
-        ("open", {"app": "com.plexapp.android"}, "do_open_app"),
+        (lambda: panel.tools.go_home("mock-tv"), "do_go_home"),
+        (lambda: panel.tools.open_app("mock-tv", "org.x"), "do_open_app"),
+        (lambda: panel.tools.power("mock-tv", "off"), "do_power"),
+        (lambda: panel.tools.send_key("mock-tv", "HOME"), "do_key"),
     ],
 )
-def test_one_tap_actions_return_in_use_until_forced(
-    one_tap: dict[str, AsyncMock], what: str, body: dict[str, Any], verb: str
+def test_the_guard_refuses_an_agent_on_the_same_tv(
+    monkeypatch: pytest.MonkeyPatch, call_verb: Any, verb: str
 ) -> None:
-    resp = call(what, body, hdrs=headers("tv-site-home"))
-    assert resp.status_code == 200
-    assert json.loads(resp.body)["error"].startswith("in_use")
-    one_tap[verb].assert_not_called()
-    resp = call(what, {**body, "force": True}, hdrs=headers("tv-site-home"))
-    assert "error" not in json.loads(resp.body)
-    one_tap[verb].assert_awaited_once()
-    one_tap["in_use_refusal"].assert_awaited_once()
+    tv = {**DEVICES[0], "ip": "192.0.2.1"}
+    monkeypatch.setattr(panel.tools, "get_device", AsyncMock(return_value=tv))
+    monkeypatch.setattr(panel.tools, "check_app", AsyncMock())
+    monkeypatch.setattr(panel.tools, "device_busy", AsyncMock(return_value=True))
+    do = AsyncMock(return_value={"ok": True})
+    monkeypatch.setattr(panel.tools, verb, do)
+    refused = asyncio.run(call_verb())
+    assert "in_use" in refused["error"]
+    assert not do.called
 
 
-def test_one_tap_actions_run_when_not_in_use(one_tap: dict[str, AsyncMock]) -> None:
-    one_tap["in_use_refusal"].return_value = None
+def test_the_page_never_asks_a_person_about_someone_watching() -> None:
+    card = panel._card({"name": "fire", "type": "firetv"}, admin=True)
+    css = (panel.STATIC / "panel.css").read_text()
+    for text in (panel.JS, css, card):
+        for word in ("in_use", "may be watching", "anyway", "notice-now"):
+            assert word not in text
+
+
+def test_one_tap_actions_run(one_tap: dict[str, AsyncMock]) -> None:
     assert json.loads(call("toast", {"message": "hi"}).body)["shown"] is True
     call("open", {"app": "com.plexapp.android"})
     one_tap["do_open_app"].assert_awaited_once_with("mock-tv", "com.plexapp.android")
@@ -732,7 +788,6 @@ def test_a_panel_message_shows_over_playback_and_records_the_user(
     resp = call("toast", {"message": "hi"}, hdrs=headers("tv-site-home"))
     assert json.loads(resp.body)["shown"] is True
     one_tap["do_toast"].assert_awaited_once_with("mock-tv", "hi", actor="tester")
-    one_tap["in_use_refusal"].assert_not_awaited()
 
 
 def test_message_history_route_lists_the_last_messages(
@@ -750,12 +805,12 @@ def test_what_is_on_route_for_site_members(one_tap: dict[str, AsyncMock]) -> Non
     one_tap["do_what_is_on"].assert_awaited_once_with("mock-tv")
 
 
-def test_card_has_now_on_one_tap_actions_message_and_notice() -> None:
+def test_card_has_now_on_one_tap_actions_and_message() -> None:
     card = panel._card({"name": "fire", "type": "firetv"}, admin=False)
     assert 'class="now"' in card and 'aria-live="polite"' in card
     assert 'data-act="home"' in card
     assert card.index('class="message-form') < card.index('<details class="tools">')
-    assert '<dialog class="notice"' in card and "Do it anyway" in card
+    assert "<dialog" not in card and "Do it anyway" not in card
     assert 'class="offline-note"' in card
 
 
@@ -769,7 +824,6 @@ def test_plain_error_words_run_javascript() -> None:
         + """
 assert.equal(plainError({error:'overlay_app_missing: Install TvOverlay'}),'The message app is not installed on this TV.');
 assert.equal(plainError({error:'screen_not_on: asleep'}),'The TV is asleep, so the message was not shown.');
-assert.equal(plainError({error:'in_use: someone may be watching this device'}),'Someone may be watching this TV.');
 assert.equal(plainError({error:'not_confirmed: x'}),'The app did not come to the front of the screen.');
 assert.equal(plainError({error:'weird thing'}),'weird thing');
 assert.equal(toastResult({shown:true}),'Message shown on the TV.');

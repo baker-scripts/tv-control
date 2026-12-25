@@ -424,19 +424,17 @@ def test_favorites_are_a_read_for_site_users_only() -> None:
     assert "favorites" not in panel.USER_POST_VERBS
 
 
-def test_card_has_alert_and_favorites_slots_and_the_dialog_line() -> None:
+def test_card_has_alert_and_favorites_slots() -> None:
     card = panel._card({"name": "mock-tv", "type": "firetv", "site": "home"})
     for marker in (
         'class="reach-alert"',
         'class="ip-alert"',
-        'class="notice-now"',
         'class="row favorites"',
     ):
         assert marker in card
 
 
-def test_js_wires_favorites_alerts_and_the_dialog_line() -> None:
+def test_js_wires_favorites_and_alerts() -> None:
     js = (Path(__file__).resolve().parents[1] / "static" / "panel.js").read_text()
     assert "request(card,'favorites')" in js
     assert "reachAlert(card," in js
-    assert "'On now: '+nowText(st.now)" in js

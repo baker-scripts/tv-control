@@ -1231,7 +1231,7 @@ def test_a_tv_that_reports_itself_idle_accepts_the_command(
     assert run(tools.in_use_refusal("shield-a", False)) is None
 
 
-def test_an_offline_device_counts_as_in_use_for_agents_not_for_the_panel(
+def test_an_offline_device_counts_as_in_use(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def offline(dev: dict[str, Any]) -> str:
@@ -1241,16 +1241,6 @@ def test_an_offline_device_counts_as_in_use_for_agents_not_for_the_panel(
     refusal = run(tools.in_use_refusal("shield-a", False))
     assert "in_use" in refusal["error"] and "offline" in refusal["cause"]
     assert run(tools.in_use_refusal("shield-a", True)) is None
-    # A person at the panel keeps the answer they get now: the action reports the device error.
-    assert run(tools.in_use_refusal("shield-a", False, person=True)) is None
-
-
-@pytest.mark.parametrize("state", [2, 3])
-def test_a_person_at_the_panel_keeps_the_server_verdict_for_plex(
-    monkeypatch: pytest.MonkeyPatch, state: int
-) -> None:
-    _plex_idle_reads(monkeypatch, [("com.plexapp.android", state)], None)
-    assert run(tools.in_use_refusal("shield-a", False, person=True)) is None
 
 
 def test_plex_open_with_no_playback_state_is_idle(
@@ -1277,25 +1267,6 @@ def test_a_failed_session_on_the_home_screen_is_not_playback(
 ) -> None:
     _raw_reads(monkeypatch, AWAKE, "      state=PlaybackState {state=7, position=0}")
     assert run(tools.in_use_refusal("shield-a", False)) is None
-
-
-@pytest.mark.parametrize(
-    ("power", "media"),
-    [("", ""), (AWAKE, ""), (AWAKE, "      state=PlaybackState {state=bad}")],
-)
-def test_a_person_at_the_panel_is_not_refused_on_an_unknown_state(
-    monkeypatch: pytest.MonkeyPatch, power: str, media: str
-) -> None:
-    _raw_reads(monkeypatch, power, media)
-    assert run(tools.in_use_refusal("shield-a", False, person=True)) is None
-
-
-def test_a_person_at_the_panel_is_still_refused_while_the_tv_plays(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _raw_reads(monkeypatch, AWAKE, "      state=PlaybackState {state=3, position=0}")
-    refusal = run(tools.in_use_refusal("shield-a", False, person=True))
-    assert "in_use" in refusal["error"]
 
 
 def test_a_failed_session_never_hides_another_one_that_plays(
