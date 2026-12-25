@@ -1655,12 +1655,8 @@ def _playing(dump: str) -> bool | None:
     return adbops.is_playing(dump)
 
 
-async def _adb_busy(dev: dict[str, Any], person: bool) -> bool:
-    """For an agent, False only on proof of idle from the device.
-
-    person=True is someone at the panel for their own TV: an unknown state is not busy,
-    and the Plex server's answer is enough for Plex in front.
-    """
+async def _adb_busy(dev: dict[str, Any]) -> bool:
+    """False only on proof of idle from the device."""
     serial = await adbops.require_device(dev)
     awake = adbops.is_awake(
         await adbops.read(serial, "dumpsys power | grep mWakefulness=")
@@ -1668,9 +1664,8 @@ async def _adb_busy(dev: dict[str, Any], person: bool) -> bool:
     if awake is False:
         return False
     if awake is None:
-        return not person
-    playing = _playing(await adbops.read(serial, PLAY_READ))
-    if not person and playing is not False:
+        return True
+    if _playing(await adbops.read(serial, PLAY_READ)) is not False:
         return True
     focus = await adbops.read(serial, "dumpsys window | grep mCurrentFocus")
     # Pause reads as not playing, so a device in any app outside its home screen counts too.
@@ -1683,21 +1678,18 @@ async def _adb_busy(dev: dict[str, Any], person: bool) -> bool:
         and f" {adbops.OVERLAY_PKG}/" not in focus
         and f" {adbops.PASSTHROUGH_PKG}/" not in focus
     )
-    if not playing and not in_app:
+    if not in_app:
         return False
-    if await _plex_idle(dev, serial, focus, person):
+    if await _plex_idle(dev, serial, focus):
         return False
-    return bool(playing) or not _opened_recently(dev["name"], focus)
+    return not _opened_recently(dev["name"], focus)
 
 
-async def _plex_idle(
-    dev: dict[str, Any], serial: str, focus: str, person: bool
-) -> bool:
+async def _plex_idle(dev: dict[str, Any], serial: str, focus: str) -> bool:
     """Plex in front, its own media session stopped or absent, and no other app plays.
 
     A missing Plex server session proves nothing (renamed player, another server), so the
-    server can only veto. A paused, or stale playing, session on the TV is not idle,
-    except for person=True, who is looking at the TV.
+    server can only veto. A paused, or stale playing, session on the TV is not idle.
     """
     if f" {plexnow.PLEX_PREFIX}" not in focus:
         return False
@@ -1708,28 +1700,23 @@ async def _plex_idle(
         return False
     sessions = adbops.parse_sessions(await adbops.read(serial, adbops.SESSIONS_READ))
     return all(
-        person or s["state"] in IDLE_STATES
+        s["state"] in IDLE_STATES
         if plexnow.is_plex(s["package"])
         else s["state"] not in adbops.ACTIVE_STATES
         for s in sessions
     )
 
 
-async def device_busy(dev: dict[str, Any], person: bool = False) -> bool:
-    """True unless dev reports itself idle (person: see _adb_busy).
-
-    Raises DeviceError when it cannot be read.
-    """
+async def device_busy(dev: dict[str, Any]) -> bool:
+    """True unless dev reports itself idle. Raises DeviceError when it cannot be read."""
     if dev["type"] == "webos":
         # The TV's media pipeline. An app with no media session (a menu, a store page)
         # is not visible to this read.
         states = await webos.play_states(dev)
-        if person:
-            return any(state in ("playing", "paused") for state in states)
         return any(state not in webos.IDLE_PLAY_STATES for state in states)
     if dev["type"] not in adbops.ADB_TYPES:
         return False
-    return await _adb_busy(dev, person)
+    return await _adb_busy(dev)
 
 
 async def _busy_feeder(tv: str) -> str | None:
@@ -1756,13 +1743,12 @@ IN_USE_NEXT_STEP = (
 
 
 async def in_use_refusal(
-    device: str, force: bool, paired: bool = False, person: bool = False
+    device: str, force: bool, paired: bool = False
 ) -> dict[str, Any] | None:
-    """Stop a command when someone may be watching. For an agent, unknown counts as in use.
+    """Stop an agent's command when someone may be watching. Unknown counts as in use.
 
     paired=True (input switches and launches) also refuses while a device whose paired_tv is
-    this TV is in use. person=True (the panel's one-tap actions) refuses only on a positive
-    sign of use; a read failure goes through so the action reports its own device error.
+    this TV is in use. The web panel never calls this: a person is not refused.
     """
     if force:
         return None
@@ -1772,9 +1758,9 @@ async def in_use_refusal(
         return None
     cause = "The device is awake and playing media or open in an app."
     try:
-        busy = await device_busy(dev, person)
+        busy = await device_busy(dev)
     except DeviceError as exc:
-        busy = not person
+        busy = True
         cause = f"The device's state could not be read: {exc}"
     if busy:
         return {

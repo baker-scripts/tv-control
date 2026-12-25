@@ -74,9 +74,6 @@ USER_GET_VERBS = frozenset(
         "messages",
     }
 )
-# One-tap actions answer in_use while someone may be watching; the page offers "Do it anyway".
-# A message is not one of them: the message policy shows it over playback.
-IN_USE_CHECKED = frozenset({"home", "open"})
 RATE_LIMIT_S = 5.0
 PLEX_RESTART_GAP_S = 60.0
 _last_plex_restart: float | None = None
@@ -326,7 +323,6 @@ def _card(dev: dict[str, Any], admin: bool = True) -> str:
 <p class="offline-note" hidden></p>
 <div class="now" aria-live="polite"><p class="now-label">On now</p><p class="foreground">Looking for the current app…</p></div>
 <div class="row favorites" aria-label="Favorites" hidden></div>
-<dialog class="notice" aria-label="Someone may be watching"><p></p><p class="notice-now"></p><div class="row"><button type="button" class="anyway">Do it anyway</button><button type="button" class="notice-cancel" autofocus>Cancel</button></div></dialog>
 {preview}{banner}
 <p class="timer-status">Sleep timer · <span class="countdown" role="timer">Off</span></p>
 <div class="row power"><button data-act="home">Home</button><button data-act="power-on">On</button><button data-act="power-off" class="danger">Power off</button>{find}</div>
@@ -531,10 +527,7 @@ async def _api_post(request: Request, what: str, name: str) -> Response:
     limited = _rate_limited(what, name, data)
     if limited:
         return limited
-    if what in IN_USE_CHECKED and data.get("force") is not True:
-        refusal = await tools.in_use_refusal(name, False, person=True)
-        if refusal:
-            return JSONResponse(refusal)
+    # No in-use check here: it is for agents. A person at the panel presses a button on purpose.
     if what == "home":
         return JSONResponse(await tools.do_go_home(name))
     if what == "open":
