@@ -169,11 +169,11 @@ def _match_key(
     """The discovered input a configured key means: its input_ids id, its own id, or its port name."""
     ids = dev.get("input_ids")
     pinned = ids.get(key) if isinstance(ids, dict) else None
-    for want in (pinned, key):
-        if want:
-            hit = next((i for i in found if i["id"] == want), None)
-            if hit:
-                return hit
+    if pinned:
+        return next((i for i in found if i["id"] == pinned), None)
+    hit = next((i for i in found if i["id"] == key), None)
+    if hit:
+        return hit
     return next(
         (i for i in found if any(compact(n) == compact(key) for n in i["names"])),
         None,
@@ -249,7 +249,17 @@ def resolve(
             if hit:
                 return hit
             want = compact(target)
+    # A name of a missing pinned input must not fall through to a look-alike input.
+    pins = dev.get("input_ids")
+    missing = {
+        compact(n)
+        for i in found
+        if "error" in i and isinstance(pins, dict) and pins.get(i["id"])
+        for n in (i["id"], i["label"])
+    }
     hits = [i for i in live if any(compact(n) == want for n in i["names"])]
+    if want in missing:
+        hits = []
     if len(hits) == 1:
         return hits[0]
     if len(hits) > 1:
@@ -257,7 +267,9 @@ def resolve(
             f"ambiguous_input: {raw!r} matches {len(hits)} inputs; pass the input id",
             _candidates(hits),
         )
-    stale = any("error" in i and compact(i["id"]) == want for i in found)
+    stale = want in missing or any(
+        "error" in i and compact(i["id"]) == want for i in found
+    )
     why = " (configured, but the device does not list it)" if stale else ""
     raise InputRefusal(
         f"unknown_input: no input matches {raw!r}{why}", _candidates(live)

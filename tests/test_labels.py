@@ -391,3 +391,13 @@ def test_a_label_miss_is_not_retried_for_a_week() -> None:
         False,
         None,
     )
+
+
+def test_now_playing_unmatched_player_is_not_reported_as_idle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(plexnow, "_fetch_sessions", lambda: [EPISODE])
+    assert run(plexnow.now_playing(["Other TV"])) == {
+        "now_playing": "Plex open, no matching player found",
+        "plex_session": None,
+    }
