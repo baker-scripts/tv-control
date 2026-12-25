@@ -306,6 +306,99 @@ def test_an_unreadable_feeder_blocks_an_input_switch(
     assert body["error"].startswith("in_use") and "shield-b" in body["error"]
 
 
+# Every agent verb that powers a TV or presses a key on it, with the do_* function it runs.
+POWER_AND_KEY_VERBS = [
+    ("do_power", lambda **kw: tools.power("tv-a", "off", **kw)),
+    ("do_power", lambda **kw: tools.power("tv-a", "on", **kw)),
+    ("do_wake", lambda **kw: tools.wake("tv-a", **kw)),
+    ("do_reboot", lambda **kw: tools.reboot("tv-a", **kw)),
+    ("do_sleep_timer", lambda **kw: tools.sleep_timer("tv-a", 15, **kw)),
+    ("do_key", lambda **kw: tools.send_key("tv-a", "VOLUME_UP", **kw)),
+    ("do_navigate", lambda **kw: tools.navigate("tv-a", "BACK", "org.x", **kw)),
+    ("do_text", lambda **kw: tools.send_text("tv-a", "hello", **kw)),
+    ("do_go_home", lambda **kw: tools.go_home("tv-a", **kw)),
+    ("do_power", lambda **kw: tools.tv_action("tv-a", "sleep", **kw)),
+    ("do_wake", lambda **kw: tools.tv_action("tv-a", "wake", **kw)),
+    ("do_key", lambda **kw: tools.tv_action("tv-a", "volume", "up", **kw)),
+]
+
+
+def _spy(monkeypatch: pytest.MonkeyPatch, name: str) -> list[tuple[Any, ...]]:
+    ran: list[tuple[Any, ...]] = []
+
+    async def do(*args: Any, **_: Any) -> dict[str, Any]:
+        ran.append(args)
+        return {"ok": True}
+
+    monkeypatch.setitem(TV, "capabilities", ["power", "wake"])
+    monkeypatch.setattr(tools, name, do)
+    return ran
+
+
+@pytest.mark.parametrize(("do", "call"), POWER_AND_KEY_VERBS)
+def test_power_and_keys_on_a_tv_refused_while_its_feeder_plays(
+    monkeypatch: pytest.MonkeyPatch, do: str, call: Any
+) -> None:
+    _feeder_state(monkeypatch, tools.SHIELD_HOME_APP, "3")
+    ran = _spy(monkeypatch, do)
+    body = run(call())
+    assert body["error"] == "in_use: shield-b on this TV may be in use"
+    assert "shield-b feeds this TV" in body["cause"]
+    assert ran == []
+    assert "error" not in run(call(force=True))
+    assert len(ran) == 1
+
+
+@pytest.mark.parametrize(("do", "call"), POWER_AND_KEY_VERBS)
+def test_power_and_keys_on_a_tv_pass_while_its_feeder_is_idle(
+    monkeypatch: pytest.MonkeyPatch, do: str, call: Any
+) -> None:
+    _feeder_state(monkeypatch, tools.SHIELD_HOME_APP, "1")
+    ran = _spy(monkeypatch, do)
+    assert "error" not in run(call())
+    assert len(ran) == 1
+
+
+@pytest.mark.parametrize(("do", "call"), POWER_AND_KEY_VERBS)
+def test_power_and_keys_on_a_tv_refused_while_its_feeder_is_unreadable(
+    monkeypatch: pytest.MonkeyPatch, do: str, call: Any
+) -> None:
+    _feeder_state(monkeypatch, tools.SHIELD_HOME_APP, "1")
+
+    async def offline(dev: dict[str, Any]) -> str:
+        raise DeviceError("adb state is 'offline', not device")
+
+    monkeypatch.setattr(adbops, "require_device", offline)
+    ran = _spy(monkeypatch, do)
+    body = run(call())
+    assert body["error"].startswith("in_use") and "shield-b" in body["error"]
+    assert ran == []
+
+
+def test_an_off_tv_wakes_with_force_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    _feeder_state(monkeypatch, tools.SHIELD_HOME_APP, "3")
+
+    async def off(dev: dict[str, Any]) -> list[str]:
+        raise DeviceError("no route to host")
+
+    monkeypatch.setattr(webos, "play_states", off)
+    ran = _spy(monkeypatch, "do_wake")
+    assert run(tools.wake("tv-a"))["error"].startswith("in_use")
+    assert ran == []
+    assert run(tools.wake("tv-a", force=True)) == {"ok": True}
+    assert ran == [("tv-a",)]
+
+
+def test_sleep_timer_read_and_cancel_pass_while_the_feeder_plays(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _feeder_state(monkeypatch, tools.SHIELD_HOME_APP, "3")
+    ran = _spy(monkeypatch, "do_sleep_timer")
+    for minutes in (-1, 0):
+        assert "error" not in run(tools.sleep_timer("tv-a", minutes))
+    assert ran == [("tv-a", None), ("tv-a", 0)]
+
+
 def test_webos_paused_media_counts_as_in_use(monkeypatch: pytest.MonkeyPatch) -> None:
     states = {"value": ["paused"]}
 

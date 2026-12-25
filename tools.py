@@ -1747,8 +1747,8 @@ async def in_use_refusal(
 ) -> dict[str, Any] | None:
     """Stop an agent's command when someone may be watching. Unknown counts as in use.
 
-    paired=True (input switches and launches) also refuses while a device whose paired_tv is
-    this TV is in use. The web panel never calls this: a person is not refused.
+    paired=True (input switches, launches, power, and keys) also refuses while a device whose
+    paired_tv is this TV is in use. The web panel never calls this: a person is not refused.
     """
     if force:
         return None
@@ -2049,7 +2049,6 @@ async def do_action(
     app = (
         target if action == "open_app" else PLEX_PKG if action == "play_title" else None
     )
-    paired = action in ("open_app", "switch_input", "play_title")
 
     async def act() -> dict[str, Any]:
         if action not in ACTIONS:
@@ -2066,7 +2065,7 @@ async def do_action(
             return {"device": device, "action": action, "shadow": True, "would": would}
         return {**await run_it(), "action": action}
 
-    return await gated(device, force, act, app=app, paired=paired)
+    return await gated(device, force, act, app=app, paired=True)
 
 
 @mcp.tool()
@@ -2131,7 +2130,7 @@ async def send_key(
             return await do_key(device, key, long_press=True)
         return await do_key(device, key)
 
-    return await gated(device, force, act)
+    return await gated(device, force, act, paired=True)
 
 
 @mcp.tool()
@@ -2148,13 +2147,14 @@ async def navigate(
         device,
         force,
         lambda: do_navigate(device, keys, expect_app, expect_focus, narrate),
+        paired=True,
     )
 
 
 @mcp.tool()
 async def send_text(device: str, text: str, force: bool = False) -> dict[str, Any]:
     """Type text into the focused field of an Android device: Remote v2 IME when paired, else adb input text."""
-    return await gated(device, force, lambda: do_text(device, text))
+    return await gated(device, force, lambda: do_text(device, text), paired=True)
 
 
 @mcp.tool()
@@ -2211,13 +2211,13 @@ async def set_input(device: str, input_id: str, force: bool = False) -> dict[str
 @mcp.tool()
 async def wake(device: str, force: bool = False) -> dict[str, Any]:
     """Wake an LG webOS TV with Wake-on-LAN sent from the site's LAN relay (devices.yml mac and wol_relay)."""
-    return await gated(device, force, lambda: do_wake(device))
+    return await gated(device, force, lambda: do_wake(device), paired=True)
 
 
 @mcp.tool()
 async def power(device: str, state: str, force: bool = False) -> dict[str, Any]:
     """Power a device on or off. Off is KEYCODE_SLEEP (standby) on ADB devices and power off on webOS."""
-    return await gated(device, force, lambda: do_power(device, state))
+    return await gated(device, force, lambda: do_power(device, state), paired=True)
 
 
 @mcp.tool()
@@ -2231,8 +2231,12 @@ async def sleep_timer(
     device: str, minutes: int = -1, force: bool = False
 ) -> dict[str, Any]:
     """Set a server-side sleep timer (15, 30, 60, or 90 min), cancel it (0), or read it (omit minutes)."""
+    # Setting a timer is a delayed power-off; a read or a cancel turns nothing off.
     return await gated(
-        device, force, lambda: do_sleep_timer(device, None if minutes < 0 else minutes)
+        device,
+        force,
+        lambda: do_sleep_timer(device, None if minutes < 0 else minutes),
+        paired=minutes > 0,
     )
 
 
@@ -2259,7 +2263,7 @@ async def go_home(
     device: str, narrate: bool = False, force: bool = False
 ) -> dict[str, Any]:
     """Go to the home screen: Projectivy on a Shield (confirmed in front), the HOME key on Fire OS. narrate=true shows the steps first."""
-    return await gated(device, force, lambda: do_go_home(device, narrate))
+    return await gated(device, force, lambda: do_go_home(device, narrate), paired=True)
 
 
 @mcp.tool()
@@ -2322,7 +2326,7 @@ async def toast(
 @mcp.tool()
 async def reboot(device: str, force: bool = False) -> dict[str, Any]:
     """Reboot an ADB device (plain reboot, never power-off). To turn a Shield off, send_key SLEEP."""
-    return await gated(device, force, lambda: do_reboot(device))
+    return await gated(device, force, lambda: do_reboot(device), paired=True)
 
 
 @mcp.tool()

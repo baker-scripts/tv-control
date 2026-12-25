@@ -76,7 +76,7 @@ def device(
             raise DeviceError("unknown device")
         return SHIELD
 
-    async def no_refusal(device: str, force: bool) -> None:
+    async def no_refusal(device: str, force: bool, paired: bool = False) -> None:
         return None
 
     monkeypatch.setattr(tools, "get_device", get_device)
