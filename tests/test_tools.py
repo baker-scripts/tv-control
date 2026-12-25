@@ -1245,6 +1245,70 @@ def test_an_offline_device_counts_as_in_use_for_agents_not_for_the_panel(
     assert run(tools.in_use_refusal("shield-a", False, person=True)) is None
 
 
+@pytest.mark.parametrize("state", [2, 3])
+def test_a_person_at_the_panel_keeps_the_server_verdict_for_plex(
+    monkeypatch: pytest.MonkeyPatch, state: int
+) -> None:
+    _plex_idle_reads(monkeypatch, [("com.plexapp.android", state)], None)
+    assert run(tools.in_use_refusal("shield-a", False, person=True)) is None
+
+
+def test_plex_open_with_no_playback_state_is_idle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _plex_idle_reads(monkeypatch, [], None)
+
+    async def fake_read(serial: str, command: str) -> str:
+        if "mWakefulness" in command:
+            return AWAKE
+        if "media_session" in command:
+            return (
+                "  Sessions Stack - have 1 sessions:\n"
+                "      package=com.plexapp.android\n      state=null"
+            )
+        return PLEX_FOCUS
+
+    monkeypatch.setattr(adbops, "read", fake_read)
+    assert run(tools.in_use_refusal("shield-a", False)) is None
+
+
+def test_a_failed_session_on_the_home_screen_is_not_playback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _raw_reads(monkeypatch, AWAKE, "      state=PlaybackState {state=7, position=0}")
+    assert run(tools.in_use_refusal("shield-a", False)) is None
+
+
+@pytest.mark.parametrize(
+    ("power", "media"),
+    [("", ""), (AWAKE, ""), (AWAKE, "      state=PlaybackState {state=bad}")],
+)
+def test_a_person_at_the_panel_is_not_refused_on_an_unknown_state(
+    monkeypatch: pytest.MonkeyPatch, power: str, media: str
+) -> None:
+    _raw_reads(monkeypatch, power, media)
+    assert run(tools.in_use_refusal("shield-a", False, person=True)) is None
+
+
+def test_a_person_at_the_panel_is_still_refused_while_the_tv_plays(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _raw_reads(monkeypatch, AWAKE, "      state=PlaybackState {state=3, position=0}")
+    refusal = run(tools.in_use_refusal("shield-a", False, person=True))
+    assert "in_use" in refusal["error"]
+
+
+def test_a_failed_session_never_hides_another_one_that_plays(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    media = (
+        "      state=PlaybackState {state=7, position=0}\n"
+        "      state=PlaybackState {state=3, position=0}"
+    )
+    _raw_reads(monkeypatch, AWAKE, media)
+    assert "in_use" in run(tools.in_use_refusal("shield-a", False))["error"]
+
+
 # Warm label cache: a periodic refresh keeps reads on the cache
 
 
