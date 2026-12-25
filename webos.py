@@ -116,27 +116,31 @@ async def call[T](dev: dict[str, Any], fn: Callable[[WebOsClient], Awaitable[T]]
     raise AssertionError("unreachable")
 
 
-# com.webos.media/getForegroundAppInfo playState values that mean someone is watching
-# (aiowebostv get_media_foreground_app; Home Assistant's webostv maps them to playing/paused).
-BUSY_PLAY_STATES = frozenset({"playing", "paused"})
+# com.webos.media/getForegroundAppInfo playState values that prove nobody is watching
+# (aiowebostv get_media_foreground_app); any other value counts as in use.
+IDLE_PLAY_STATES = frozenset({"unloaded"})
 PLAY_STATE_TIMEOUT_S = 5
 
 
 async def play_states(dev: dict[str, Any]) -> list[str]:
-    """playState of each media pipeline in front; [] when unpaired, off, or unreadable.
+    """playState of each media pipeline in front; [] when there is none or the TV is in standby.
 
     One bounded attempt, no reconnect: the in-use check runs before every agent command and an
-    off TV must not stall it.
+    off TV must not stall it. Raises DeviceError when the state cannot be read.
     """
     key = read_keys().get(dev["name"])
     if not key:
-        return []
+        raise DeviceError("pairing pending: call webos_pair and press Allow on the TV")
     try:
         async with asyncio.timeout(PLAY_STATE_TIMEOUT_S):
             async with client(dev, key, PLAY_STATE_TIMEOUT_S) as tv:
                 info = await tv.get_media_foreground_app()
-    except Exception:  # noqa: BLE001 - aiowebostv raises aiohttp, pairing, and command errors
-        return []
+    except Exception as exc:  # noqa: BLE001 - aiowebostv raises aiohttp, pairing, and command errors
+        if HANDSHAKE_CLOSED in str(exc):
+            return []
+        raise DeviceError(
+            f"webOS play state unreadable: {type(exc).__name__}"
+        ) from None
     return [str(entry.get("playState", "")) for entry in info]
 
 
