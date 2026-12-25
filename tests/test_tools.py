@@ -1098,7 +1098,7 @@ def _plex_idle_reads(
     server: Any,
 ) -> None:
     """Plex in front; media_session holds the given (package, state) rows; server is the Plex read."""
-    dump = "".join(
+    dump = f"  Sessions Stack - have {len(sessions)} sessions:\n" + "".join(
         f"      package={pkg}\n      active=true\n"
         f"      state=PlaybackState {{state={state}, position=0}}\n"
         for pkg, state in sessions
@@ -1127,16 +1127,26 @@ def _plex_idle_reads(
     monkeypatch.setattr(plexnow, "session_for_device", fake_fetch)
 
 
+@pytest.mark.parametrize("state", [3, 2, 6, 7])
+def test_in_use_when_the_tv_reports_plex_media_and_no_server_name_matches(
+    monkeypatch: pytest.MonkeyPatch, state: int
+) -> None:
+    """A renamed player or another Plex server leaves no matching session."""
+    _plex_idle_reads(monkeypatch, [("com.plexapp.android", state)], None)
+    assert "in_use" in run(tools.in_use_refusal("shield-a", False))["error"]
+    assert run(tools.in_use_refusal("shield-a", True)) is None
+
+
 @pytest.mark.parametrize(
     "sessions",
     [
-        [("com.plexapp.android", 3)],
-        [("com.plexapp.android", 2)],
+        [("com.plexapp.android", 0)],
         [("com.plexapp.android", 1)],
+        [("org.smarttube.stable", 1)],
         [],
     ],
 )
-def test_in_use_false_when_plex_open_and_no_session(
+def test_in_use_false_when_the_tv_itself_reports_plex_idle(
     monkeypatch: pytest.MonkeyPatch, sessions: list[tuple[str, int]]
 ) -> None:
     _plex_idle_reads(monkeypatch, sessions, None)
@@ -1154,7 +1164,7 @@ def test_plex_open_with_unreadable_server_is_still_in_use(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _plex_idle_reads(
-        monkeypatch, [("com.plexapp.android", 3)], plexnow.PlexLookupError("x")
+        monkeypatch, [("com.plexapp.android", 1)], plexnow.PlexLookupError("x")
     )
     assert "in_use" in run(tools.in_use_refusal("shield-a", False))["error"]
 
@@ -1168,6 +1178,71 @@ def test_plex_idle_does_not_hide_another_app_playing(
         None,
     )
     assert "in_use" in run(tools.in_use_refusal("shield-a", False))["error"]
+
+
+def _raw_reads(monkeypatch: pytest.MonkeyPatch, power: str, media: str) -> None:
+    async def fake_require(dev: dict[str, Any]) -> str:
+        return "s"
+
+    async def fake_read(serial: str, command: str) -> str:
+        if "mWakefulness" in command:
+            return power
+        if "media_session" in command:
+            return media
+        return tools.SHIELD_HOME_APP
+
+    monkeypatch.setattr(tools, "_opened", {})
+    monkeypatch.setattr(adbops, "require_device", fake_require)
+    monkeypatch.setattr(adbops, "read", fake_read)
+
+
+AWAKE = "mWakefulness=Awake"
+
+
+@pytest.mark.parametrize(
+    ("power", "media"),
+    [
+        ("", "  Sessions Stack - have 0 sessions:"),
+        (AWAKE, ""),
+        (AWAKE, "  Sessions Stack - have 1 sessions:"),
+        (AWAKE, "      state=PlaybackState {state=bad}"),
+    ],
+)
+def test_an_unreadable_device_state_counts_as_in_use(
+    monkeypatch: pytest.MonkeyPatch, power: str, media: str
+) -> None:
+    _raw_reads(monkeypatch, power, media)
+    assert "in_use" in run(tools.in_use_refusal("shield-a", False))["error"]
+
+
+@pytest.mark.parametrize(
+    ("power", "media"),
+    [
+        ("mWakefulness=Asleep", ""),
+        (AWAKE, "  Sessions Stack - have 0 sessions:"),
+        (AWAKE, "  Sessions Stack - have 1 sessions:\n      state=null"),
+        (AWAKE, "      state=PlaybackState {state=1, position=0}"),
+    ],
+)
+def test_a_tv_that_reports_itself_idle_accepts_the_command(
+    monkeypatch: pytest.MonkeyPatch, power: str, media: str
+) -> None:
+    _raw_reads(monkeypatch, power, media)
+    assert run(tools.in_use_refusal("shield-a", False)) is None
+
+
+def test_an_offline_device_counts_as_in_use_for_agents_not_for_the_panel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def offline(dev: dict[str, Any]) -> str:
+        raise DeviceError("adb state is 'offline', not device")
+
+    monkeypatch.setattr(adbops, "require_device", offline)
+    refusal = run(tools.in_use_refusal("shield-a", False))
+    assert "in_use" in refusal["error"] and "offline" in refusal["cause"]
+    assert run(tools.in_use_refusal("shield-a", True)) is None
+    # A person at the panel keeps the answer they get now: the action reports the device error.
+    assert run(tools.in_use_refusal("shield-a", False, person=True)) is None
 
 
 # Warm label cache: a periodic refresh keeps reads on the cache

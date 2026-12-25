@@ -299,8 +299,11 @@ def test_webos_paused_media_counts_as_in_use(monkeypatch: pytest.MonkeyPatch) ->
 
     monkeypatch.setattr(webos, "play_states", play_states)
     assert "in_use" in run(tools.in_use_refusal("tv-a", False))["error"]
-    states["value"] = ["unloaded"]
-    assert run(tools.in_use_refusal("tv-a", False)) is None
+    states["value"] = [""]
+    assert "in_use" in run(tools.in_use_refusal("tv-a", False))["error"]
+    for idle in (["unloaded"], []):
+        states["value"] = idle
+        assert run(tools.in_use_refusal("tv-a", False)) is None
 
 
 def test_fire_os_paused_in_an_app_counts_as_in_use(
@@ -330,7 +333,28 @@ def test_webos_play_states_without_a_pairing_key_reads_nothing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(webos, "WEBOS_KEYS_FILE", tmp_path / "none.json")
-    assert run(webos.play_states(TV)) == []
+    with pytest.raises(DeviceError):
+        run(webos.play_states(TV))
+
+
+@pytest.mark.parametrize(
+    ("failure", "idle"),
+    [
+        (TimeoutError(), False),
+        (OSError("unreachable"), False),
+        (ConnectionError(webos.HANDSHAKE_CLOSED), True),
+    ],
+)
+def test_webos_unreadable_is_in_use_and_standby_is_idle(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, idle: bool
+) -> None:
+    def client(*_: Any) -> Any:
+        raise failure
+
+    monkeypatch.setattr(webos, "read_keys", lambda: {"tv-a": "k"})
+    monkeypatch.setattr(webos, "client", client)
+    refusal = run(tools.in_use_refusal("tv-a", False))
+    assert refusal is None if idle else "in_use" in refusal["error"]
 
 
 OLD_FILE = """\

@@ -532,7 +532,7 @@ async def _api_post(request: Request, what: str, name: str) -> Response:
     if limited:
         return limited
     if what in IN_USE_CHECKED and data.get("force") is not True:
-        refusal = await tools.in_use_refusal(name, False)
+        refusal = await tools.in_use_refusal(name, False, person=True)
         if refusal:
             return JSONResponse(refusal)
     if what == "home":
