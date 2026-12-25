@@ -134,6 +134,56 @@ def test_allow_list_does_not_need_the_app_in_the_cached_list(
     assert run(tools.do_launch("shield-locked", "org.smarttube.stable"))["launched"]
 
 
+STOCK = "com.google.android.tvlauncher"
+
+
+def _allow(monkeypatch: pytest.MonkeyPatch, *ids: str) -> None:
+    monkeypatch.setitem(DEVICES, "shield-a", {**SHIELD, "allowed_apps": list(ids)})
+
+
+@pytest.mark.parametrize("verb", [tools.do_launch, tools.do_open_app])
+def test_stock_launcher_refused_when_the_home_app_it_opens_is_denied(
+    verb: Any, monkeypatch: pytest.MonkeyPatch, inventory_mock: list[str]
+) -> None:
+    async def no_wake(_: Any) -> bool:
+        raise AssertionError("the policy must refuse before the wake")
+
+    monkeypatch.setattr(tools, "_wake_first", no_wake)
+    _allow(monkeypatch, STOCK)
+    body = run(verb("shield-a", STOCK))
+    assert body["error"].startswith("allowlist")
+    assert tools.SHIELD_HOME_APP in body["error"]
+    assert inventory_mock == []
+
+
+def test_action_plan_refused_when_the_home_app_is_on_the_denylist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def denied() -> list[str]:
+        return ["projengmenu"]
+
+    monkeypatch.setattr(tools, "load_denied_apps", denied)
+    with pytest.raises(apppolicy.AppRefusal, match="denylist"):
+        run(tools._plan(SHIELD, "open_app", STOCK, False))
+
+
+def test_stock_launcher_opens_an_allowed_home_app(
+    monkeypatch: pytest.MonkeyPatch, inventory_mock: list[str]
+) -> None:
+    _allow(monkeypatch, STOCK, tools.SHIELD_HOME_APP)
+    assert run(tools.do_launch("shield-a", STOCK))["launched"] == tools.SHIELD_HOME_APP
+    assert inventory_mock == [tools.SHIELD_HOME_APP]
+
+
+def test_denied_stock_launcher_refused_even_when_the_home_app_is_allowed(
+    monkeypatch: pytest.MonkeyPatch, inventory_mock: list[str]
+) -> None:
+    _allow(monkeypatch, tools.SHIELD_HOME_APP)
+    body = run(tools.do_launch("shield-a", STOCK))
+    assert body["error"].startswith("allowlist") and STOCK in body["error"]
+    assert inventory_mock == []
+
+
 @pytest.mark.parametrize("raw", [[], None, "com.plexapp.android"])
 def test_empty_or_malformed_allow_list_opens_nothing(raw: Any) -> None:
     dev = {"name": "x", "allowed_apps": raw}
