@@ -317,6 +317,8 @@ POWER_AND_KEY_VERBS = [
     ("do_navigate", lambda **kw: tools.navigate("tv-a", "BACK", "org.x", **kw)),
     ("do_text", lambda **kw: tools.send_text("tv-a", "hello", **kw)),
     ("do_go_home", lambda **kw: tools.go_home("tv-a", **kw)),
+    # narrate wakes a sleeping TV before it shows a line.
+    ("do_narrate", lambda **kw: tools.narrate("tv-a", "hello", **kw)),
     ("do_power", lambda **kw: tools.tv_action("tv-a", "sleep", **kw)),
     ("do_wake", lambda **kw: tools.tv_action("tv-a", "wake", **kw)),
     ("do_key", lambda **kw: tools.tv_action("tv-a", "volume", "up", **kw)),
@@ -373,6 +375,38 @@ def test_power_and_keys_on_a_tv_refused_while_its_feeder_is_unreadable(
     body = run(call())
     assert body["error"].startswith("in_use") and "shield-b" in body["error"]
     assert ran == []
+
+
+def test_narrate_refuses_to_wake_a_sleeping_tv_while_its_feeder_plays(
+    monkeypatch: pytest.MonkeyPatch, policy: dict[str, Any], tmp_path: Path
+) -> None:
+    _feeder_state(monkeypatch, tools.SHIELD_HOME_APP, "3")
+    monkeypatch.setitem(FEEDER, "paired_tv", "fire-a")
+    feeder_read = adbops.read
+
+    async def read(serial: str, command: str) -> str:
+        if serial == "fire-a":
+            return "mWakefulness=Asleep"
+        return await feeder_read(serial, command)
+
+    woke: list[str] = []
+
+    async def wake_first(dev: dict[str, Any]) -> None:
+        woke.append(dev["name"])
+        raise DeviceError("stop after the wake")
+
+    async def load_policy() -> dict[str, Any]:
+        return policy
+
+    monkeypatch.setattr(adbops, "read", read)
+    monkeypatch.setattr(tools, "_wake_first", wake_first)
+    monkeypatch.setattr(tools.messages, "LOG_DIR", tmp_path / "messages")
+    monkeypatch.setattr(tools, "load_message_policy", load_policy)
+    body = run(tools.narrate("fire-a", "hello"))
+    assert "in_use: shield-b" in body["error"]
+    assert not woke
+    run(tools.narrate("fire-a", "hello", force=True))
+    assert woke == ["fire-a"]
 
 
 def test_an_off_tv_wakes_with_force_only(monkeypatch: pytest.MonkeyPatch) -> None:
