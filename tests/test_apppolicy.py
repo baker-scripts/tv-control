@@ -291,6 +291,21 @@ def test_feeder_on_its_home_screen_does_not_block_the_tv(
     assert run(tools.launch_app("tv-a", "com.webos.app.hdmi1", force=True))["launched"]
 
 
+def test_an_unreadable_feeder_blocks_an_input_switch(
+    monkeypatch: pytest.MonkeyPatch, inventory_mock: list[str]
+) -> None:
+    async def offline(dev: dict[str, Any]) -> str:
+        raise DeviceError("adb state is 'offline', not device")
+
+    async def tv_idle(dev: dict[str, Any]) -> list[str]:
+        return []
+
+    monkeypatch.setattr(adbops, "require_device", offline)
+    monkeypatch.setattr(webos, "play_states", tv_idle)
+    body = run(tools.set_input("tv-a", "HDMI_1"))
+    assert body["error"].startswith("in_use") and "shield-b" in body["error"]
+
+
 def test_webos_paused_media_counts_as_in_use(monkeypatch: pytest.MonkeyPatch) -> None:
     states = {"value": ["paused"]}
 

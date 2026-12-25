@@ -167,7 +167,7 @@ On a device with `allowed_apps`, an exact label shared by several apps prefers t
 
 The allow list never depends on the device's app list: Android's `cmd package query-activities` (used by `list_apps`) omits disabled and hidden packages, and the policy checks the resolved id itself.
 
-In-use refusal (agent verbs): a Shield or Fire OS device that is awake and playing, or open in an app other than its home screen, TvOverlay, or (Fire OS) an HDMI input; an LG TV whose media pipeline reports anything but `unloaded`. A state that cannot be read (offline, unpaired, unparseable) counts as in use, so a fully off LG TV needs `force=true` to wake; the panel's one-tap actions report the device error instead. Plex in front is idle only when the device's own Plex session is stopped or absent and the Plex server holds no session for it. Not visible: an LG app with no media session (a menu or store page), and what plays on an HDMI input with no paired device.
+In-use refusal (agent verbs): a Shield or Fire OS device that is awake and playing, or open in an app other than its home screen, TvOverlay, or (Fire OS) an HDMI input; an LG TV whose media pipeline reports anything but `unloaded`. For agent verbs, a state that cannot be read (offline, unpaired, unparseable) counts as in use, so a fully off LG TV needs `force=true` to wake. The panel's one-tap actions are a person at their own TV: they refuse only on a positive sign of use. Plex in front is idle only when the device's own Plex session is stopped or absent and the Plex server holds no session for it. Not visible: an LG app with no media session (a menu or store page), and what plays on an HDMI input with no paired device.
 
 ## Compose example
 
