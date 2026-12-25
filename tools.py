@@ -2290,7 +2290,9 @@ async def narrate(
     device: str, steps: str, speak: bool = False, force: bool = False
 ) -> dict[str, Any]:
     """Show "Hi, this is <messages.assistant.name>. I will navigate now." and then each step (separated by |) on screen. speak=true reports that speech is not available."""
-    return await gated(device, force, lambda: do_narrate(device, steps, speak))
+    return await gated(
+        device, force, lambda: do_narrate(device, steps, speak), paired=True
+    )
 
 
 @mcp.tool()
