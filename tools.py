@@ -440,8 +440,9 @@ def _app_labels(dev: dict[str, Any], app_id: str) -> list[str | None]:
 
 
 async def check_app(dev: dict[str, Any], app: str) -> str:
-    """Resolve a spoken name or id to the device's package id, then apply the app policy.
+    """Resolve a spoken name or id to the package id that opens, then apply the app policy.
 
+    A Shield's stock launcher opens the home app instead, so both must pass.
     Called before any device call by every verb that opens an app, on every device type and
     path (agent or panel, forced or not). Raises DeviceError (AppRefusal) when refused.
     """
@@ -453,12 +454,15 @@ async def check_app(dev: dict[str, Any], app: str) -> str:
     ]
     aliases = apppolicy.merged_aliases(await load_app_aliases(), dev)
     app_id = apppolicy.resolve(dev, app, installed, aliases)
-    why = apppolicy.refusal(
-        dev, app_id, _app_labels(dev, app_id), await load_denied_apps()
-    )
-    if why:
-        raise apppolicy.AppRefusal(why)
-    return app_id
+    opens = [app_id]
+    if dev["type"] == "shield" and app_id in STOCK_LAUNCHERS:
+        opens.append(SHIELD_HOME_APP)
+    denied = await load_denied_apps()
+    for pkg in opens:
+        why = apppolicy.refusal(dev, pkg, _app_labels(dev, pkg), denied)
+        if why:
+            raise apppolicy.AppRefusal(why)
+    return opens[-1]
 
 
 async def launchable_apps(device: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -477,16 +481,11 @@ async def do_launch(device: str, app: str) -> dict[str, Any]:
         app_id = await check_app(dev, app)
         if dev["type"] == "webos":
             return await webos.launch(dev, app_id)
-        target = (
-            SHIELD_HOME_APP
-            if dev["type"] == "shield" and app_id in STOCK_LAUNCHERS
-            else app_id
-        )
         launched = cast(
             dict[str, Any],
-            await _by_type(dev, adbops.launch, None)(dev, adbops.check_pkg(target)),
+            await _by_type(dev, adbops.launch, None)(dev, adbops.check_pkg(app_id)),
         )
-        note_opened(dev["name"], target)
+        note_opened(dev["name"], app_id)
         return launched
 
     return await guarded(device, act)
@@ -802,17 +801,12 @@ async def do_open_app(device: str, app: str, narrate: bool = False) -> dict[str,
     async def act(dev: dict[str, Any]) -> dict[str, Any]:
         _require_adb(dev, "open_app")
         app_id = await check_app(dev, app)
-        target = (
-            SHIELD_HOME_APP
-            if dev["type"] == "shield" and app_id in STOCK_LAUNCHERS
-            else app_id
-        )
-        adbops.check_pkg(target)
+        adbops.check_pkg(app_id)
         woke = await _wake_first(dev)
         return await _narrated(
             dev,
-            (lambda teach: _open_words(dev, target, teach)) if narrate else None,
-            lambda: _open_and_confirm(dev, target, woke),
+            (lambda teach: _open_words(dev, app_id, teach)) if narrate else None,
+            lambda: _open_and_confirm(dev, app_id, woke),
         )
 
     return await guarded(device, act)
@@ -2016,13 +2010,8 @@ async def _plan(dev: dict[str, Any], action: str, target: str, narrate: bool) ->
                 name, app_id
             )
         _require_adb(dev, "open_app")
-        shown = (
-            SHIELD_HOME_APP
-            if dev["type"] == "shield" and app_id in STOCK_LAUNCHERS
-            else app_id
-        )
         return {
-            "app": shown,
+            "app": app_id,
             "route": "open and confirm in front",
         }, lambda: do_open_app(name, app_id, narrate)
     if action == "switch_input":
