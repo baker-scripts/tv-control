@@ -520,15 +520,33 @@ NO_SPEECH = (
 
 
 class Dropped(DeviceError):
-    """An unrequested message the policy withholds (asleep, quiet hours, unsupported); never shown."""
+    """A message the policy withholds (asleep, quiet hours, unsupported, paired_in_use); never shown."""
 
-    def __init__(self, reason: str, why: str) -> None:
+    def __init__(
+        self,
+        reason: str,
+        why: str,
+        cause: str = "The message policy withholds an unrequested message here.",
+        next_step: str = "Nothing was shown. Send it again with requested=true only if the household asked for it.",
+    ) -> None:
         super().__init__(
-            f"not_shown: dropped ({reason}): {why}",
-            cause="The message policy withholds an unrequested message here.",
-            next_step="Nothing was shown. Send it again with requested=true only if the household asked for it.",
+            f"not_shown: dropped ({reason}): {why}", cause=cause, next_step=next_step
         )
         self.reason = reason
+
+
+async def _refuse_wake_while_paired_in_use(dev: dict[str, Any]) -> None:
+    """Raise Dropped when a message would wake a TV whose paired box may be in use."""
+    feeder = await _busy_feeder(dev["name"])
+    if feeder is None:
+        return
+    if (await adbops.current_screen(dev, focus=False)).get("awake") is not True:
+        raise Dropped(
+            "paired_in_use",
+            f"the TV is asleep and {feeder} on this TV may be in use",
+            cause=f"{feeder} feeds this TV (paired_tv) and is in use or cannot be read.",
+            next_step="Nothing was shown and the TV was not woken. Try again later.",
+        )
 
 
 async def _deliver(
@@ -537,6 +555,7 @@ async def _deliver(
     policy: dict[str, Any],
     requested: bool,
     image: str,
+    check_paired: bool,
 ) -> dict[str, Any]:
     if dev["type"] == "webos":
         if not requested:
@@ -546,6 +565,8 @@ async def _deliver(
             )
         return await webos.toast(dev, text)
     if requested:
+        if check_paired:
+            await _refuse_wake_while_paired_in_use(dev)
         await _wake_first(dev)
     else:
         if (await adbops.current_screen(dev, focus=False)).get("awake") is not True:
@@ -578,8 +599,13 @@ async def send_message(
     kind: str,
     image: str = "",
     actor: str = "",
+    check_paired: bool = False,
 ) -> dict[str, Any]:
-    """Deliver one policy-checked message and record it. Returns shown=true only when the TV confirmed it."""
+    """Deliver one policy-checked message and record it. Returns shown=true only when the TV confirmed it.
+
+    check_paired=True never wakes a TV whose paired box is in use. Narration leaves it off:
+    its verb already passed the in-use check, or was forced.
+    """
     row: dict[str, Any] = {
         "text": text.strip()[: adbops.TOAST_MAX_CHARS],
         "sender": actor or sender,
@@ -587,7 +613,7 @@ async def send_message(
         "requested": requested,
     }
     try:
-        body = await _deliver(dev, text, policy, requested, image)
+        body = await _deliver(dev, text, policy, requested, image, check_paired)
     except DeviceError as exc:
         messages.record(dev["name"], {**row, "shown": False, "result": str(exc)[:200]})
         raise
@@ -1400,6 +1426,7 @@ async def do_toast(
                 kind=kind_,
                 image=image_,
                 actor=actor,
+                check_paired=True,
             )
         except Dropped as exc:
             return {**exc.body(), "shown": False, "dropped": exc.reason}
@@ -2312,7 +2339,7 @@ async def toast(
     sender=<messages.assistant.sender> needs household=<the TV's household> and either requested=true (the household asked)
     or kind in media_ready, reply_waiting (operator_push is the operator's). requested=false needs a kind
     (an operator message defaults to operator_push) and is dropped, returned shown=false, when the TV is
-    asleep or inside quiet hours (10 pm to 7 am, device clock). requested=true wakes a sleeping TV.
+    asleep or inside quiet hours (10 pm to 7 am, device clock). requested=true wakes a sleeping TV, except while a box paired with it (paired_tv) is in use (dropped: paired_in_use).
     image: an http(s) poster URL or mdi:<name> (TvOverlay image field). sender is declared, not
     authenticated: the MCP bearer token is the trust boundary. force is accepted and ignored (no in-use check).
     Android replies shown=true only after HTTP 200 and a visible TvOverlay window; otherwise an error
