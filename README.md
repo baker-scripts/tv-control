@@ -88,7 +88,7 @@ See [`devices.example.yml`](devices.example.yml). Keep the real file outside thi
 | `devices[].input_ids` | Fire TV only, optional: input key to the Android TvInputInfo id, pinning which listed input the key means. |
 | `devices[].input_aliases` | Optional spoken name to an input id or another name, for example `cable box: HDMI_3`. |
 | `devices[].plex_player` | Optional Plex player name for this device. A Plex session matches when its player equals the device `name`, `label`, `plex_player`, or Android device name (case and punctuation ignored). |
-| `devices[].paired_tv` | The device name of the TV a Shield feeds; drives the paired-TV health status, and an agent's input switch or launch on that TV is refused while the device plays or is open in an app. |
+| `devices[].paired_tv` | The device name of the TV a Shield feeds; drives the paired-TV health status, and an agent's input switch, launch, power, or key command on that TV is refused while the device plays, is open in an app, or cannot be read. |
 | `devices[].allowed_apps` | Optional list of package (or webOS app) ids. When present, automation opens only these ids on the device; an empty list opens nothing. Absent keeps every installed app. |
 | `devices[].app_aliases` | Optional spoken name to id (or list of ids) for this device; overrides the top-level `app_aliases`. |
 | `denied_apps` | Substrings of package names or titles that are never launched. |
@@ -167,7 +167,7 @@ On a device with `allowed_apps`, an exact label shared by several apps prefers t
 
 The allow list never depends on the device's app list: Android's `cmd package query-activities` (used by `list_apps`) omits disabled and hidden packages, and the policy checks the resolved id itself.
 
-In-use refusal (agent verbs): a Shield or Fire OS device that is awake and playing, or open in an app other than its home screen, TvOverlay, or (Fire OS) an HDMI input; an LG TV whose media pipeline reports anything but `unloaded`. For agent verbs, a state that cannot be read (offline, unpaired, unparseable) counts as in use, so a fully off LG TV needs `force=true` to wake. The web panel has no in-use refusal and no prompt: a person's button press runs at once. Plex in front is idle only when the device's own Plex session is stopped or absent and the Plex server holds no session for it. Not visible: an LG app with no media session (a menu or store page), and what plays on an HDMI input with no paired device.
+In-use refusal (agent verbs): a Shield or Fire OS device that is awake and playing, or open in an app other than its home screen, TvOverlay, or (Fire OS) an HDMI input; an LG TV whose media pipeline reports anything but `unloaded`. For agent verbs, a state that cannot be read (offline, unpaired, unparseable) counts as in use, so a fully off LG TV needs `force=true` to wake. A command that switches, powers, or presses a key on a TV is refused the same way while a device whose `paired_tv` is that TV is in use or cannot be read; reading or canceling a sleep timer skips that check. The web panel has no in-use refusal and no prompt: a person's button press runs at once. Plex in front is idle only when the device's own Plex session is stopped or absent and the Plex server holds no session for it. Not visible: an LG app with no media session (a menu or store page), and what plays on an HDMI input with no paired device.
 
 ## Compose example
 
