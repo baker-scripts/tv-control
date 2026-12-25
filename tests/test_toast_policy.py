@@ -109,6 +109,43 @@ def test_a_requested_message_wakes_a_sleeping_tv_and_shows_at_any_hour(
     assert body["shown"] is True and rig.woke == 1
 
 
+@pytest.mark.parametrize("sender", ["operator", "assistant"])
+@pytest.mark.parametrize("readable", [True, False])
+def test_a_requested_message_never_wakes_a_tv_while_its_paired_box_is_in_use(
+    monkeypatch: pytest.MonkeyPatch, rig: Rig, sender: str, readable: bool
+) -> None:
+    box = {"name": "box", "type": "shield", "ip": "192.0.2.9"}
+    busy = {"value": True}
+
+    async def load_devices() -> list[dict[str, Any]]:
+        return [{**box, "paired_tv": "family-shield"}]
+
+    async def device_busy(dev: dict[str, Any]) -> bool:
+        if not readable:
+            raise DeviceError("adb state is 'offline', not device")
+        return busy["value"]
+
+    monkeypatch.setattr(tools, "load_devices", load_devices)
+    monkeypatch.setattr(tools, "device_busy", device_busy)
+
+    def send() -> Any:
+        return go(tools.toast("family-shield", "Hi.", sender, True, household="family"))
+
+    rig.awake = False
+    body = send()
+    assert body["shown"] is False and body["dropped"] == "paired_in_use"
+    assert "box" in body["error"] and "requested=true" not in body["next_step"]
+    assert not rig.woke and not rig.sent
+    assert messages.history("family-shield")[0]["shown"] is False
+    # An awake TV needs no wake, so the message shows as before.
+    rig.awake = True
+    assert send()["shown"] is True
+    if readable:
+        rig.awake, busy["value"] = False, False
+        rig.woke = 0
+        assert send()["shown"] is True and rig.woke == 1
+
+
 def test_an_unrequested_message_to_a_sleeping_tv_is_dropped_and_not_shown(
     rig: Rig,
 ) -> None:
