@@ -225,7 +225,7 @@ This is a public repo: nothing personal goes in it. `scripts/check_pii.py` runs 
 
 ## Releases
 
-A push to `main` that passes CI gets a calver tag (`yyyy.mm.dd`), then an image `ghcr.io/baker-scripts/tv-control:<tag>` built with the version, commit SHA, and commit date. The `bump-deploy-repo` job opens a digest-pin PR in a deploy repo; it runs only when the repo variable `DOCKERGIT_BUMP_ENABLED` is `true` and `DOCKERGIT_BUMP_REPO`, `DOCKERGIT_BUMP_BASE`, `DOCKERGIT_BUMP_FILE`, and the secret `DOCKERGIT_BUMP_TOKEN` are set.
+A push to `main` that passes CI gets a calver tag (`yyyy.mm.dd`), then an image `ghcr.io/baker-scripts/tv-control:<tag>` built with the version, commit SHA, and commit date. The `bump-deploy-repo` job opens a digest-pin PR in a deploy repo; it runs only when the repo variable `DOCKERGIT_BUMP_ENABLED` is `true` and `DOCKERGIT_BUMP_REPO`, `DOCKERGIT_BUMP_BASE`, `DOCKERGIT_BUMP_FILE`, and the secret `DOCKERGIT_BUMP_TOKEN` are set. `DOCKERGIT_BUMP_FILE` lists one or more compose files, separated by spaces or newlines; one PR pins them all, and the job fails if a listed file does not have exactly one pin.
 
 ## License
 
