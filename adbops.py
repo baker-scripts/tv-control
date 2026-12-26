@@ -912,6 +912,8 @@ async def toast(
 ) -> dict[str, Any]:
     """Draw a message over the current app with TvOverlay; raise unless a visible overlay window is confirmed.
 
+    An overlay window that was up before the send may be an older message, so shown is False then.
+
     ready_timeout_s bounds the checks before the send; past it nothing is sent and no_answer is raised.
     """
     text = clean_toast(message)
@@ -919,6 +921,7 @@ async def toast(
     try:
         async with asyncio.timeout(ready_timeout_s):
             serial, port = await _overlay_ready(dev)
+            older = visible_windows(await read(serial, WINDOW_READ), OVERLAY_PKG)
     except TimeoutError:
         raise DeviceError(
             f"no_answer: nothing from the TV in {ready_timeout_s} s"
@@ -936,12 +939,15 @@ async def toast(
         raise DeviceError(
             "not_shown: TvOverlay accepted the message but no visible overlay window followed"
         )
+    check = "HTTP 200 and a visible TvOverlay window"
+    if older:
+        check = "HTTP 200; an older message was on screen, so this one is unconfirmed"
     return {
         "toast": text,
-        "shown": True,
+        "shown": not older,
         "via": "tvoverlay",
         "seconds": seconds,
-        "check": "HTTP 200 and a visible TvOverlay window",
+        "check": check,
     }
 
 
