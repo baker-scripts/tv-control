@@ -676,6 +676,8 @@ class Narration:
         """Show the end message after the action; a miss is reported, the action already happened."""
         if self.mode == "off" or not self.shown:
             return {**result, "narration_mode": self.mode}
+        if result.get("confirmed", True) is not True:  # nothing proves it is done
+            return {**result, "narration": self.shown, "narration_mode": self.mode}
         try:
             self.shown += await _show_lines(self.dev, [END_LINE], self.policy)
         except DeviceError as exc:

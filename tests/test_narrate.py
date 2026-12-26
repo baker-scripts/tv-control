@@ -276,3 +276,16 @@ def test_navigate_sends_later_keys_after_the_focus_it_moved(
         )
     )
     assert body["sent"] == ["DPAD_DOWN", "DPAD_DOWN"]
+
+
+def test_narration_refuses_to_say_done_for_an_unconfirmed_home_press(
+    shown: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def send_key(dev: dict[str, Any], key: str) -> dict[str, Any]:
+        return {"sent": key}
+
+    monkeypatch.setattr(adbops, "send_key", send_key)
+    body = go(tools.do_go_home("fire-a", narrate=True))
+    assert body["confirmed"] is None and body["sent"] == "HOME"
+    assert len(shown) == 2 and tools.END_LINE not in shown
+    assert body["narration"] == shown
