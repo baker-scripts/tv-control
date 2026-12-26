@@ -29,6 +29,7 @@ def install(
     appop: str = "SYSTEM_ALERT_WINDOW: allow; time=+1d",
     awake: str = "mWakefulness=Awake",
     after: str = "",
+    before: str = "",
     status: int = 200,
 ) -> tuple[FakeAdb, list[tuple[int, str, dict[str, Any]]]]:
     fake = FakeAdb(
@@ -37,7 +38,7 @@ def install(
             "pm path": ok(f"package:/data/app/{PKG}/base.apk\n" if installed else ""),
             "appops get": ok(appop),
             "mWakefulness": ok(awake),
-            "dumpsys window windows": ok(after or window(PKG)),
+            "dumpsys window windows": ok(before),
             "forward --list": ok(""),
             "forward tcp:0": ok("41234\n"),
         }
@@ -46,6 +47,7 @@ def install(
 
     def post(port: int, path: str, body: dict[str, Any]) -> int:
         posts.append((port, path, body))
+        fake.script["dumpsys window windows"] = ok(after or window(PKG))
         return status
 
     monkeypatch.setattr(adbops, "run", fake)
@@ -180,3 +182,19 @@ def test_overlay_payload_is_json_safe() -> None:
     body = adbops.overlay_payload("a, b", "", 5)
     assert json.loads(json.dumps(body)) == body
     assert body == {"title": "a, b", "duration": 5}
+
+
+def test_toast_refuses_to_confirm_while_an_older_message_is_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, posts = install(monkeypatch, before=window(PKG))
+    body = go(adbops.toast(SHIELD, "hello"))
+    assert body["shown"] is False and len(posts) == 1
+    assert "older message" in body["check"]
+
+
+def test_toast_confirms_when_only_a_hidden_overlay_window_was_there(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install(monkeypatch, before=window(PKG, visible=False))
+    assert go(adbops.toast(SHIELD, "hello"))["shown"] is True
