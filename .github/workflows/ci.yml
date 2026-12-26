@@ -143,7 +143,8 @@ jobs:
     name: Open a pin PR in the deploy repo
     needs: image
     # Off until the repo variables DOCKERGIT_BUMP_ENABLED=true, DOCKERGIT_BUMP_REPO (owner/name),
-    # DOCKERGIT_BUMP_BASE (branch), and DOCKERGIT_BUMP_FILE (compose path), and the secret
+    # DOCKERGIT_BUMP_BASE (branch), and DOCKERGIT_BUMP_FILE (compose paths, separated by spaces or
+    # newlines), and the secret
     # DOCKERGIT_BUMP_TOKEN (contents and pull-requests write on that repo) exist.
     if: github.event_name == 'push' && vars.DOCKERGIT_BUMP_ENABLED == 'true'
     runs-on: ubuntu-latest
@@ -171,12 +172,20 @@ jobs:
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad digest '$DIGEST'"; exit 1; }
           image_re="${IMAGE//./\\.}"
           pattern="^( +image: )${image_re}:[^@ ]+@sha256:[0-9a-f]{64}$"
-          count="$(grep -cE "$pattern" "$TARGET_FILE" || true)"
-          if [ "$count" != 1 ]; then
-            echo "::error::expected 1 pinned ${IMAGE} line in $TARGET_FILE, found $count"
+          read -r -d '' -a files <<<"$TARGET_FILE" || true
+          if [ "${#files[@]}" = 0 ]; then
+            echo "::error::DOCKERGIT_BUMP_FILE lists no file"
             exit 1
           fi
-          sed -E -i "s#${pattern}#\\1${IMAGE}:${TAG}@${DIGEST}#" "$TARGET_FILE"
+          # Check every file before the first edit, so one bad entry changes nothing.
+          for file in "${files[@]}"; do
+            count="$(grep -cE "$pattern" "$file" || true)"
+            if [ "$count" != 1 ]; then
+              echo "::error::expected 1 pinned ${IMAGE} line in $file, found ${count:-no file}"
+              exit 1
+            fi
+          done
+          sed -E -i "s#${pattern}#\\1${IMAGE}:${TAG}@${DIGEST}#" "${files[@]}"
           if git diff --quiet; then
             echo "Already pinned to ${TAG}@${DIGEST}"
             exit 0
