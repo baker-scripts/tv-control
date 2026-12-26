@@ -452,6 +452,8 @@ def parse_focus(dump: str) -> dict[str, Any] | None:
 
 
 ACTIVE_STATES = frozenset(PLAYBACK_STATE_NAMES[c] for c in (3, 4, 5, 6, 8, 9, 10, 11))
+# Content is running. Loading states count as busy (ACTIVE_STATES) but are not playback yet.
+PLAYING_STATES = frozenset(PLAYBACK_STATE_NAMES[c] for c in (3, 4, 5))
 
 
 async def current_screen(dev: dict[str, Any], focus: bool = True) -> dict[str, Any]:
@@ -508,7 +510,7 @@ async def what_is_on(dev: dict[str, Any]) -> dict[str, Any]:
         "app": screen["package"],
         "awake": screen["awake"],
         "state": state,
-        "playing": state in ACTIVE_STATES,
+        "playing": state in PLAYING_STATES,
         "title": (session or {}).get("title"),
         "description": (session or {}).get("description"),
         "session_app": (session or {}).get("package"),
