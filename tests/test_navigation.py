@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 import adbops
+import plexnow
 import tools
 from inventory import DeviceError
 
@@ -29,6 +30,8 @@ class Screen:
         self.lag = lag
         self.state = "none"
         self.play_after_view = "playing"
+        self.title = "The Matrix"
+        self.title_after_view: str | None = None
         self.calls: list[str] = []
         # Screensaver: while dreaming the dream app stays in front and launches wait behind it.
         self.awake = True
@@ -43,7 +46,7 @@ class Screen:
             if self.lag <= 0:
                 self.front, self.pending = self.pending, None
         front = self.front if self.awake else DREAM
-        sessions = [{"package": front, "state": self.state, "title": "The Matrix"}]
+        sessions = [{"package": front, "state": self.state, "title": self.title}]
         return {
             "package": front,
             "awake": self.awake,
@@ -67,6 +70,7 @@ class Screen:
         self.calls.append(f"view {uri} {pkg}")
         self.pending = pkg
         self.state = self.play_after_view
+        self.title = self.title_after_view or self.title
         return {"started": uri}
 
 
@@ -177,7 +181,7 @@ def test_go_home_opens_projectivy_and_confirms(screen: Screen) -> None:
 def test_play_title_builds_the_deep_link_and_waits_for_playback(screen: Screen) -> None:
     body = go(tools.do_play_title("shield-a", MID, "12345"))
     uri = f"plex://server://{MID}/com.plexapp.plugins.library/library/metadata/12345?autoPlay=1"
-    assert screen.calls[:2] == ["screen", f"view {uri} {PLEX}"]
+    assert screen.calls[:3] == ["screen", "screen", f"view {uri} {PLEX}"]
     assert body["playing"] is True and body["title"] == "The Matrix"
 
 
@@ -187,7 +191,7 @@ def test_play_title_carries_a_view_offset_in_the_deep_link(screen: Screen) -> No
         f"plex://server://{MID}/com.plexapp.plugins.library/library/metadata/12345"
         "?viewOffset=1825000&autoPlay=1"
     )
-    assert screen.calls[:2] == ["screen", f"view {uri} {PLEX}"]
+    assert screen.calls[:3] == ["screen", "screen", f"view {uri} {PLEX}"]
     assert body["playing"] is True
 
 
@@ -252,3 +256,71 @@ def test_view_uri_quotes_the_uri(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     with pytest.raises(DeviceError, match="invalid deep link"):
         go(adbops.view_uri(SHIELD, "plex://a';reboot", PLEX))
+
+
+def _plex_already(screen: Screen, monkeypatch: pytest.MonkeyPatch, state: str) -> None:
+    """Plex in front with an older title, and no Plex server session to identify it."""
+
+    async def nothing(names: list[str | None]) -> None:
+        return None
+
+    async def names(dev: dict[str, Any]) -> list[str | None]:
+        return ["shield-a"]
+
+    monkeypatch.setattr(plexnow, "session_for_device", nothing)
+    monkeypatch.setattr(tools, "plex_names", names)
+    monkeypatch.setattr(tools, "PLAY_TIMEOUT_S", 0)
+    screen.front, screen.state = PLEX, state
+
+
+@pytest.mark.parametrize("state", ["buffering", "connecting", "skipping_to_next"])
+def test_play_title_rejects_a_title_that_is_still_loading(
+    screen: Screen, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    monkeypatch.setattr(tools, "PLAY_TIMEOUT_S", 0)
+    screen.play_after_view = state
+    assert "not_playing" in go(tools.do_play_title("shield-a", MID, "1"))["error"]
+
+
+@pytest.mark.parametrize("state", ["playing", "paused"])
+def test_play_title_rejects_an_older_show_that_stays_on(
+    screen: Screen, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    _plex_already(screen, monkeypatch, state)
+    body = go(tools.do_play_title("shield-a", MID, "1"))
+    assert "not_playing" in body["error"] and "The Matrix" in body["error"]
+
+
+def test_play_title_confirms_a_change_from_an_older_show(
+    screen: Screen, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _plex_already(screen, monkeypatch, "playing")
+    screen.title_after_view = "Heat"
+    body = go(tools.do_play_title("shield-a", MID, "1"))
+    assert body["playing"] is True and body["title"] == "Heat"
+
+
+def test_play_title_confirms_the_same_title_by_the_server_rating_key(
+    screen: Screen, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _plex_already(screen, monkeypatch, "paused")
+
+    async def same(names: list[str | None]) -> dict[str, Any]:
+        return {"rating_key": "1", "state": "playing"}
+
+    monkeypatch.setattr(plexnow, "session_for_device", same)
+    assert go(tools.do_play_title("shield-a", MID, "1"))["playing"] is True
+
+
+@pytest.mark.parametrize(
+    ("state", "playing"), [("playing", True), ("buffering", False)]
+)
+def test_what_is_on_rejects_loading_as_playing(
+    monkeypatch: pytest.MonkeyPatch, state: str, playing: bool
+) -> None:
+    async def current(dev: dict[str, Any], focus: bool = True) -> dict[str, Any]:
+        sessions = [{"package": PLEX, "state": state, "title": "Heat"}]
+        return {"package": PLEX, "awake": True, "sessions": sessions}
+
+    monkeypatch.setattr(adbops, "current_screen", current)
+    assert go(adbops.what_is_on(SHIELD))["playing"] is playing

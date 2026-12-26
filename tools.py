@@ -993,6 +993,28 @@ def plex_deep_link(machine_id: str, rating_key: str, view_offset_ms: int = 0) ->
     )
 
 
+def _plex_session(screen: dict[str, Any]) -> dict[str, Any] | None:
+    sessions = screen.get("sessions") or []
+    return next((s for s in sessions if s.get("package") == PLEX_PKG), None)
+
+
+def _session_label(session: dict[str, Any] | None) -> str | None:
+    return (session or {}).get("description") or (session or {}).get("title")
+
+
+async def _server_plays(dev: dict[str, Any], rating_key: str) -> bool:
+    """True only when the Plex server reports this TV playing that rating key."""
+    try:
+        session = await plexnow.session_for_device(await plex_names(dev))
+    except plexnow.PlexLookupError, DeviceError:
+        return False
+    session = session or {}
+    return (
+        session.get("state") == "playing"
+        and str(session.get("rating_key")) == rating_key
+    )
+
+
 async def do_play_title(
     device: str,
     machine_id: str,
@@ -1014,23 +1036,32 @@ async def do_play_title(
         )
 
     async def play(dev: dict[str, Any], uri: str, woke: bool) -> dict[str, Any]:
+        old = _plex_session(await adbops.current_screen(dev, focus=False))
+        # A show Plex already held can keep playing when the link fails.
+        older = old is not None and old.get("state") not in IDLE_STATES | {"error"}
+        before = _session_label(old) if older else None
         await adbops.view_uri(dev, uri, PLEX_PKG)
         timeout = PLAY_TIMEOUT_S + (WOKE_CONFIRM_TIMEOUT_S if woke else 0)
 
+        def running(session: dict[str, Any] | None) -> bool:
+            return (session or {}).get("state") in adbops.PLAYING_STATES
+
         def plex_playing(screen: dict[str, Any]) -> bool:
-            session = adbops.session_for(screen.get("sessions") or [], PLEX_PKG)
-            return bool(
-                session
-                and session.get("package") == PLEX_PKG
-                and session.get("state") in adbops.ACTIVE_STATES
+            session = _plex_session(screen)
+            label = _session_label(session)
+            return running(session) and (
+                not older or bool(before and label and label != before)
             )
 
         ok, screen = await _wait_screen(dev, plex_playing, timeout)
-        session = adbops.session_for(screen.get("sessions") or [], PLEX_PKG) or {}
+        session = _plex_session(screen) or {}
+        if not ok and older and running(session):
+            ok = await _server_plays(dev, rating_key)
         if not ok:
+            held = f", Plex already had {before!r} before the request" if older else ""
             raise DeviceError(
                 f"not_playing: Plex did not report playback within {timeout:g} s; "
-                f"in front: {screen.get('package')}, Plex state: {session.get('state')}"
+                f"in front: {screen.get('package')}, Plex state: {session.get('state')}{held}"
             )
         return {
             "started": uri,
