@@ -239,3 +239,40 @@ def test_narrate_verb_in_start_end_shows_the_intro_and_the_last_step(
     body = go(tools.do_narrate("family-shield", "Opening Plex | Picking | All set"))
     assert shown == [messages.intro_line(read_policy()), "All set"]
     assert body["narration_mode"] == "start_end"
+
+
+def _focus_on(
+    monkeypatch: pytest.MonkeyPatch, screen: Screen, shown: list[str], after: str
+) -> None:
+    """The focused view reads "Play", and `after` once a narration line is on screen."""
+
+    async def current(dev: dict[str, Any], focus: bool = True) -> dict[str, Any]:
+        body = await screen.current_screen(dev, focus)
+        return {**body, "focus": {"text": after if shown else "Play"}}
+
+    monkeypatch.setattr(adbops, "current_screen", current)
+
+
+def test_navigate_refuses_the_key_when_focus_moves_during_narration(
+    shown: list[str], screen: Screen, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _focus_on(monkeypatch, screen, shown, "Delete")
+    body = go(
+        tools.do_navigate(
+            "shield-a", "DPAD_CENTER", tools.SHIELD_HOME_APP, "Play", narrate=True
+        )
+    )
+    assert "screen_mismatch" in body["error"]
+    assert "key DPAD_CENTER" not in screen.calls
+
+
+def test_navigate_sends_later_keys_after_the_focus_it_moved(
+    shown: list[str], screen: Screen, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _focus_on(monkeypatch, screen, shown, "Play")
+    body = go(
+        tools.do_navigate(
+            "shield-a", "DPAD_DOWN,DPAD_DOWN", tools.SHIELD_HOME_APP, "Play", True
+        )
+    )
+    assert body["sent"] == ["DPAD_DOWN", "DPAD_DOWN"]

@@ -946,8 +946,9 @@ async def do_navigate(
             await narration.begin(_nav_words(dev, names, narration.teach))
         sent: list[str] = []
         for i, name in enumerate(names):
+            # Narration takes seconds, so the first key is checked against the focus again.
             if i or (narration and narration.shown):
-                await check_screen(dev, expect_app)
+                await check_screen(dev, expect_app, "" if i else expect_focus)
             await adbops.send_key(dev, name)
             sent.append(name)
         body: dict[str, Any] = {
