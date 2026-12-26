@@ -9,6 +9,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = "ghcr.io/baker-scripts/tv-control"
+# A git hook exports GIT_DIR and friends; inherited, they would aim these git calls at the real repo.
+ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 OLD = f"    image: {IMAGE}:2020.01.01@sha256:{'a' * 64}\n"
 NEW = f"    image: {IMAGE}:2020.02.02@sha256:{'b' * 64}\n"
 OTHER = f"    image: ghcr.io/example/other:1.0@sha256:{'c' * 64}\n"
@@ -30,7 +32,7 @@ def pin_step() -> str:
 
 def git(cwd: Path, *args: str) -> str:
     return subprocess.run(
-        ["git", *args], cwd=cwd, capture_output=True, check=True, text=True
+        ["git", *args], cwd=cwd, env=ENV, capture_output=True, check=True, text=True
     ).stdout
 
 
@@ -58,7 +60,7 @@ def run_step(
     gh = stubs / "gh"
     gh.write_text('#!/bin/sh\necho "$@" >>"$GH_LOG"\n')
     gh.chmod(0o755)
-    env = os.environ | {
+    env = ENV | {
         "PATH": f"{stubs}:{os.environ['PATH']}",
         "GH_LOG": str(tmp / "gh.log"),
         "IMAGE": IMAGE,
