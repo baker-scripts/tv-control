@@ -63,7 +63,7 @@
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": [
-      "before 6am on sunday"
+      "at any time"
     ],
     "automerge": true,
     "automergeType": "branch"
