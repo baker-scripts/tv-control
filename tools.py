@@ -1662,6 +1662,11 @@ def note_opened(device: str, pkg: str) -> None:
     _opened[device] = (pkg, time.monotonic())
 
 
+def forget_opened(device: str) -> None:
+    """A person at the panel has the device now, so no agent grace may cover what they opened."""
+    _opened.pop(device, None)
+
+
 def _opened_recently(device: str, focus: str) -> bool:
     pkg, at = _opened.get(device, ("", 0.0))
     fresh = time.monotonic() - at < OPENED_GRACE_S

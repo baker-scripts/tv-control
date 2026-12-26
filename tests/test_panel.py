@@ -915,3 +915,58 @@ def test_panel_card_has_a_hold_ok_button() -> None:
     assert "long_press:true" in panel.JS
     webos = panel._card({"name": "lg-a", "type": "webos"})
     assert 'data-long="1"' not in webos
+
+
+PLEX_PKG = "com.plexapp.android"
+
+
+def _paused_plex_shield(monkeypatch: pytest.MonkeyPatch) -> None:
+    """mock-tv as a Shield with Plex paused in front; launches are faked."""
+    shield = {**DEVICES[0], "type": "shield", "ip": "192.0.2.1"}
+
+    async def read(serial: str, command: str) -> str:
+        if "mWakefulness" in command:
+            return "mWakefulness=Awake"
+        if "media_session" in command:
+            return "PlaybackState {state=2,"
+        return f"mCurrentFocus=Window{{1 u0 {PLEX_PKG}/com.plexapp.Main}}"
+
+    async def screen(dev: dict[str, Any], focus: bool = True) -> dict[str, Any]:
+        opened = launch.await_args.args[1] if launch.await_args else PLEX_PKG
+        return {"awake": True, "package": opened}
+
+    launch = AsyncMock(return_value={"launched": PLEX_PKG})
+    monkeypatch.setattr(panel.tools, "_opened", {})
+    monkeypatch.setattr(panel.tools, "get_device", AsyncMock(return_value=shield))
+    monkeypatch.setattr(panel.tools, "load_devices", AsyncMock(return_value=[shield]))
+    monkeypatch.setattr(panel.tools, "check_app", AsyncMock(return_value=PLEX_PKG))
+    monkeypatch.setattr(panel.tools.adbops, "launch", launch)
+    monkeypatch.setattr(panel.tools.adbops, "current_screen", screen)
+    monkeypatch.setattr(
+        panel.tools.adbops, "require_device", AsyncMock(return_value="s")
+    )
+    monkeypatch.setattr(panel.tools.adbops, "read", read)
+
+
+@pytest.mark.parametrize("what", ["launch", "open", "home"])
+def test_a_persons_launch_gives_agents_no_grace(
+    monkeypatch: pytest.MonkeyPatch, what: str
+) -> None:
+    _paused_plex_shield(monkeypatch)
+    # An agent's launch a moment earlier ends too once a person takes the device.
+    panel.tools.note_opened("mock-tv", PLEX_PKG)
+    resp = call(what, {"app": PLEX_PKG})
+    assert resp.status_code == 200
+    assert "error" not in json.loads(resp.body)
+    refused = asyncio.run(panel.tools.in_use_refusal("mock-tv", False))
+    assert refused is not None and refused["error"].startswith("in_use")
+
+
+@pytest.mark.parametrize("verb", ["launch_app", "open_app"])
+def test_an_agents_launch_keeps_its_grace(
+    monkeypatch: pytest.MonkeyPatch, verb: str
+) -> None:
+    _paused_plex_shield(monkeypatch)
+    out = asyncio.run(getattr(panel.tools, verb)("mock-tv", PLEX_PKG, force=True))
+    assert "error" not in out
+    assert asyncio.run(panel.tools.in_use_refusal("mock-tv", False)) is None
