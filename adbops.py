@@ -770,8 +770,9 @@ async def set_input_key(dev: dict[str, Any], key: str) -> dict[str, Any]:
 REMOTE_LOCATOR = "com.nvidia.remotelocator/.ShieldRemoteLocatorActivity"
 TOAST_MAX_CHARS = 200
 # The text goes to TvOverlay as JSON over HTTP, never through a shell, so quotes and symbols are safe.
-# Control characters are dropped, and < > because TvOverlay does not say whether it renders markup.
-TOAST_DROP_RE = re.compile(r"[\x00-\x1f\x7f-\x9f<>]")
+# Control characters and lone surrogates (not valid UTF-8) are dropped, and < > because TvOverlay
+# does not say whether it renders markup.
+TOAST_DROP_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff<>]")
 
 
 async def find_remote(dev: dict[str, Any]) -> dict[str, Any]:
@@ -799,6 +800,8 @@ OVERLAY_PKG = "com.tabdeveloper.tvoverlay"
 OVERLAY_PORT = 5001
 OVERLAY_SECONDS = 8
 OVERLAY_SETTLE_S = 1.0
+# Checks before a person's message; see webos.PERSON_TOAST_TIMEOUT_S.
+PERSON_READY_TIMEOUT_S = 12
 OVERLAY_INSTALL = (
     f"Install TvOverlay ({OVERLAY_PKG}) from the Play Store, run "
     f"`appops set {OVERLAY_PKG} SYSTEM_ALERT_WINDOW allow` and "
@@ -878,17 +881,8 @@ async def _overlay_forward(serial: str, remote: int) -> int:
     return int(text)
 
 
-async def toast(
-    dev: dict[str, Any],
-    message: str,
-    title: str = "",
-    seconds: int = OVERLAY_SECONDS,
-    corner: str = "",
-    image: str = "",
-) -> dict[str, Any]:
-    """Draw a message over the current app with TvOverlay; raise unless a visible overlay window is confirmed."""
-    text = clean_toast(message)
-    head = clean_toast(title) if title else ""
+async def _overlay_ready(dev: dict[str, Any]) -> tuple[str, int]:
+    """(serial, forwarded port) once TvOverlay is allowed to draw and the screen is on."""
     serial = await require_device(dev)
     if "package:" not in await read(serial, f"pm path {OVERLAY_PKG}"):
         raise DeviceError(f"overlay_app_missing: {OVERLAY_INSTALL}")
@@ -902,6 +896,31 @@ async def toast(
             "screen_not_on: the device is asleep or showing the screen saver; message not shown"
         )
     port = await _overlay_forward(serial, int(dev.get("overlay_port") or OVERLAY_PORT))
+    return serial, port
+
+
+async def toast(
+    dev: dict[str, Any],
+    message: str,
+    title: str = "",
+    seconds: int = OVERLAY_SECONDS,
+    corner: str = "",
+    image: str = "",
+    ready_timeout_s: float | None = None,
+) -> dict[str, Any]:
+    """Draw a message over the current app with TvOverlay; raise unless a visible overlay window is confirmed.
+
+    ready_timeout_s bounds the checks before the send; past it nothing is sent and no_answer is raised.
+    """
+    text = clean_toast(message)
+    head = clean_toast(title) if title else ""
+    try:
+        async with asyncio.timeout(ready_timeout_s):
+            serial, port = await _overlay_ready(dev)
+    except TimeoutError:
+        raise DeviceError(
+            f"no_answer: nothing from the TV in {ready_timeout_s} s"
+        ) from None
     status = await asyncio.to_thread(
         overlay_http_post,
         port,

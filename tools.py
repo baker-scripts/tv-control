@@ -30,6 +30,7 @@ import sleeptimer
 import tvremote
 import webos
 from inventory import (
+    LOCK_WAIT_S,
     DeviceError,
     device_lock,
     get_device,
@@ -49,6 +50,8 @@ SCRIPTS_DIR = Path(os.environ.get("SCRIPTS_DIR", "/scripts"))
 SCRIPT_TIMEOUT_S = 900
 SCRIPT_TAIL_LINES = 200
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+# A person's message waits this long for a busy TV; see webos.PERSON_TOAST_TIMEOUT_S.
+PERSON_LOCK_WAIT_S = 5
 
 
 def unsupported_cec(dev: dict[str, Any], key: str) -> str | None:
@@ -64,12 +67,13 @@ async def guarded(
     device: str,
     action: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]],
     locked: bool = True,
+    lock_wait_s: float = LOCK_WAIT_S,
 ) -> dict[str, Any]:
     """Look up the device, hold its lock (unless locked=False), run the action, and map errors to a reply."""
     try:
         dev = await get_device(device)
         if locked:
-            async with device_lock(device):
+            async with device_lock(device, lock_wait_s):
                 body = await action(dev)
         else:
             body = await action(dev)
@@ -555,15 +559,22 @@ async def _deliver(
     requested: bool,
     image: str,
     check_paired: bool,
+    person: bool,
 ) -> dict[str, Any]:
+    """Apply the agent checks, then show the message. person=True skips them and never wakes the TV."""
     if dev["type"] == "webos":
+        if person:
+            return await webos.toast(dev, text, require_screen=True)
         if not requested:
             raise Dropped(
                 "unsupported",
                 "a webOS TV has no clock or confirmed display, so only a requested message is sent",
             )
         return await webos.toast(dev, text)
-    if requested:
+    ready_timeout_s = None
+    if person:  # adbops.toast refuses a dark screen itself
+        ready_timeout_s = adbops.PERSON_READY_TIMEOUT_S
+    elif requested:
         if check_paired:
             await _refuse_wake_while_paired_in_use(dev)
         await _wake_first(dev)
@@ -585,6 +596,7 @@ async def _deliver(
         seconds=messages.seconds_for(text, policy),
         corner=policy["corner"],
         image=image,
+        ready_timeout_s=ready_timeout_s,
     )
 
 
@@ -599,6 +611,7 @@ async def send_message(
     image: str = "",
     actor: str = "",
     check_paired: bool = False,
+    person: bool = False,
 ) -> dict[str, Any]:
     """Deliver one policy-checked message and record it. Returns shown=true only when the TV confirmed it.
 
@@ -612,7 +625,7 @@ async def send_message(
         "requested": requested,
     }
     try:
-        body = await _deliver(dev, text, policy, requested, image, check_paired)
+        body = await _deliver(dev, text, policy, requested, image, check_paired, person)
     except DeviceError as exc:
         messages.record(dev["name"], {**row, "shown": False, "result": str(exc)[:200]})
         raise
@@ -1384,8 +1397,12 @@ async def do_toast(
     household: str = "",
     image: str = "",
     actor: str = "",
+    person: bool = False,
 ) -> dict[str, Any]:
-    """Send one message under the policy in devices.yml (messages:); see messages.check_sender and _deliver."""
+    """Send one message under the policy in devices.yml (messages:); see messages.check_sender and _deliver.
+
+    person=True is for the web panel only: a person typed this message, so no agent rule holds it back.
+    """
 
     async def act(dev: dict[str, Any]) -> dict[str, Any]:
         policy = await load_message_policy()
@@ -1394,8 +1411,12 @@ async def do_toast(
             "requested": requested,
         }
         try:
-            kind_ = messages.check_sender(
-                dev, policy, sender, requested, kind, household
+            kind_ = (
+                "operator_push"
+                if person
+                else messages.check_sender(
+                    dev, policy, sender, requested, kind, household
+                )
             )
             image_ = messages.check_image(image)
         except DeviceError as exc:
@@ -1421,11 +1442,13 @@ async def do_toast(
                 image=image_,
                 actor=actor,
                 check_paired=True,
+                person=person,
             )
         except Dropped as exc:
             return {**exc.body(), "shown": False, "dropped": exc.reason}
 
-    return await guarded(device, act)
+    wait_s = PERSON_LOCK_WAIT_S if person else LOCK_WAIT_S
+    return await guarded(device, act, lock_wait_s=wait_s)
 
 
 async def do_find_remote(device: str) -> dict[str, Any]:

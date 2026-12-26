@@ -353,3 +353,78 @@ def test_wol_via_names_the_path(monkeypatch: pytest.MonkeyPatch) -> None:
     assert webos.wol_via("wol@relay") == "wol@relay"
     monkeypatch.setattr(webos, "WOL_MODE", "local")
     assert webos.wol_via(None) == "local"
+
+
+@pytest.mark.parametrize("screen_on", [True, False])
+def test_toast_for_a_person_needs_the_screen_on(
+    monkeypatch: pytest.MonkeyPatch, screen_on: bool
+) -> None:
+    class Tv(FakeTv):
+        def __init__(self, ip: str, key: str | None) -> None:
+            super().__init__(ip, key)
+            self.tv_state.is_screen_on = screen_on
+
+    monkeypatch.setattr(webos, "WebOsClient", Tv)
+    paired()
+    if screen_on:
+        assert go(webos.toast(DEV, "hi", require_screen=True)) == {"toast": "hi"}
+        return
+    with pytest.raises(DeviceError, match="^screen_not_on"):
+        go(webos.toast(DEV, "hi", require_screen=True))
+    assert all(not tv.sent for tv in FakeTv.instances)
+    # An agent's requested message keeps its old path.
+    assert go(webos.toast(DEV, "hi")) == {"toast": "hi"}
+
+
+@pytest.mark.parametrize(
+    ("fail", "code"),
+    [
+        (webos.WebOsTvConnectionError(webos.HANDSHAKE_CLOSED), "screen_not_on"),
+        (TimeoutError, "no_answer"),
+    ],
+)
+def test_toast_for_a_person_says_when_a_standby_tv_does_not_take_it(
+    fail: Any, code: str
+) -> None:
+    paired()
+    FakeTv.fail = fail
+    with pytest.raises(DeviceError, match=f"^{code}"):
+        go(webos.toast(DEV, "hi", require_screen=True))
+
+
+def test_toast_for_a_person_gives_up_before_the_panel_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Silent(FakeTv):
+        async def connect(self) -> None:
+            await asyncio.sleep(5)
+
+    assert webos.PERSON_TOAST_TIMEOUT_S < 25
+    monkeypatch.setattr(webos, "PERSON_TOAST_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(webos, "WebOsClient", Silent)
+    paired()
+    with pytest.raises(DeviceError, match="^no_answer"):
+        go(webos.toast(DEV, "hi", require_screen=True))
+    assert len(FakeTv.instances) == 1
+
+
+@pytest.mark.parametrize("limit", [0.05, 5])
+def test_toast_for_a_person_is_sent_once_and_unconfirmed_when_the_reply_is_lost(
+    monkeypatch: pytest.MonkeyPatch, limit: float
+) -> None:
+    sent: list[str] = []
+
+    class Mute(FakeTv):
+        async def send_message(self, message: str) -> None:
+            sent.append(message)
+            if limit < 1:
+                await asyncio.sleep(5)
+            raise TimeoutError
+
+    monkeypatch.setattr(webos, "PERSON_TOAST_TIMEOUT_S", limit)
+    monkeypatch.setattr(webos, "RETRY_DELAY_S", 0)
+    monkeypatch.setattr(webos, "WebOsClient", Mute)
+    paired()
+    with pytest.raises(DeviceError, match="^unconfirmed"):
+        go(webos.toast(DEV, "hi", require_screen=True))
+    assert sent == ["hi"]

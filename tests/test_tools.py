@@ -142,7 +142,7 @@ def test_adb_falls_back_to_tailnet_name(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_toast_text_is_sanitized() -> None:
-    assert adbops.clean_toast("it's\x1b <b>fine</b>\n") == "it's bfine/b"
+    assert adbops.clean_toast("it's\x1b <b>fine</b>\ud800\n") == "it's bfine/b"
     with pytest.raises(DeviceError):
         adbops.clean_toast("<>\n\x00")
 

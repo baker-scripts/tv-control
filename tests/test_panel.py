@@ -787,7 +787,9 @@ def test_a_panel_message_shows_over_playback_and_records_the_user(
 ) -> None:
     resp = call("toast", {"message": "hi"}, hdrs=headers("tv-site-home"))
     assert json.loads(resp.body)["shown"] is True
-    one_tap["do_toast"].assert_awaited_once_with("mock-tv", "hi", actor="tester")
+    one_tap["do_toast"].assert_awaited_once_with(
+        "mock-tv", "hi", actor="tester", person=True
+    )
 
 
 def test_message_history_route_lists_the_last_messages(
@@ -824,6 +826,8 @@ def test_plain_error_words_run_javascript() -> None:
         + """
 assert.equal(plainError({error:'overlay_app_missing: Install TvOverlay'}),'The message app is not installed on this TV.');
 assert.equal(plainError({error:'screen_not_on: asleep'}),'The TV is asleep, so the message was not shown.');
+assert.equal(plainError({error:'no_answer: x'}),'The TV did not answer; it may be asleep or off. The message was not shown.');
+assert.equal(plainError({error:'unconfirmed: x'}),'The message was sent, but the TV did not reply. It may or may not have been shown.');
 assert.equal(plainError({error:'not_confirmed: x'}),'The app did not come to the front of the screen.');
 assert.equal(plainError({error:'weird thing'}),'weird thing');
 assert.equal(toastResult({shown:true}),'Message shown on the TV.');

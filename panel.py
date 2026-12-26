@@ -544,7 +544,10 @@ async def _api_post(request: Request, what: str, name: str) -> Response:
     if what == "toast":
         return JSONResponse(
             await tools.do_toast(
-                name, str(data.get("message", "")), actor=_user(request) or ""
+                name,
+                str(data.get("message", "")),
+                actor=_user(request) or "",
+                person=True,
             )
         )
     if what == "sleeptimer":
