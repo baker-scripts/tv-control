@@ -769,7 +769,9 @@ async def set_input_key(dev: dict[str, Any], key: str) -> dict[str, Any]:
 
 REMOTE_LOCATOR = "com.nvidia.remotelocator/.ShieldRemoteLocatorActivity"
 TOAST_MAX_CHARS = 200
-TOAST_SAFE_RE = re.compile(r"[^A-Za-z0-9 .,!?:;()_@#%&+=/-]")
+# The text goes to TvOverlay as JSON over HTTP, never through a shell, so quotes and symbols are safe.
+# Control characters are dropped, and < > because TvOverlay does not say whether it renders markup.
+TOAST_DROP_RE = re.compile(r"[\x00-\x1f\x7f-\x9f<>]")
 
 
 async def find_remote(dev: dict[str, Any]) -> dict[str, Any]:
@@ -784,7 +786,7 @@ async def find_remote(dev: dict[str, Any]) -> dict[str, Any]:
 
 
 def clean_toast(message: str) -> str:
-    text = TOAST_SAFE_RE.sub("", message).strip()
+    text = TOAST_DROP_RE.sub("", message).strip()
     if not text or len(message) > TOAST_MAX_CHARS:
         raise DeviceError(f"toast needs 1-{TOAST_MAX_CHARS} characters")
     return text

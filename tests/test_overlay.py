@@ -93,6 +93,25 @@ def test_toast_title_and_message(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        "Don't wait, it’s ready",
+        "Dinner 🍕👨‍👩‍👧 👍🏽",
+        "Café, jalapeño, Zoe\u0308",
+        '$(reboot); `rm` "x" \\ $5 | y',
+    ],
+    ids=["apostrophe", "emoji", "accent", "shell-characters"],
+)
+def test_toast_keeps_the_text_and_never_puts_it_in_a_shell_command(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    fake, posts = install(monkeypatch)
+    assert go(adbops.toast(SHIELD, text))["toast"] == text
+    assert json.loads(json.dumps(posts[0][2]).encode())["title"] == text
+    assert not any(text in call for call in fake.calls)
+
+
+@pytest.mark.parametrize(
     ("kwargs", "error"),
     [
         ({"installed": False}, "overlay_app_missing"),

@@ -387,7 +387,7 @@ def test_find_remote_and_reboot(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_clean_toast_and_toast(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert adbops.clean_toast("hi <b>there</b>; `rm`") == "hi bthere/b; rm"
+    assert adbops.clean_toast("hi <b>there</b>; `rm`") == "hi bthere/b; `rm`"
     for bad in ("", "<>", "x" * 201):
         with pytest.raises(DeviceError):
             adbops.clean_toast(bad)
