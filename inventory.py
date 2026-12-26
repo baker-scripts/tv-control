@@ -23,6 +23,21 @@ _locks: dict[str, asyncio.Lock] = {}
 # (substring of the lowercased message, cause, next step); first match wins.
 ERROR_HINTS = (
     (
+        "screen_not_on",
+        "The TV's screen is off or showing the screen saver.",
+        "Turn the TV on, then send the message again.",
+    ),
+    (
+        "no_answer",
+        "The TV did not answer in time; it may be asleep or off.",
+        "Turn the TV on, then send the message again.",
+    ),
+    (
+        "unconfirmed",
+        "The message was sent, but the TV did not reply.",
+        "Look at the TV before you send it again.",
+    ),
+    (
         "unauthorized",
         "The device has not trusted this ADB key.",
         "On the TV, tick 'Always allow from this computer' and press Allow, then retry.",
@@ -215,11 +230,11 @@ async def get_device(name: str) -> dict[str, Any]:
 
 
 @contextlib.asynccontextmanager
-async def device_lock(name: str) -> AsyncIterator[None]:
+async def device_lock(name: str, wait_s: float = LOCK_WAIT_S) -> AsyncIterator[None]:
     """Serialize every action on one device (or one site scan)."""
     lock = _locks.setdefault(name, asyncio.Lock())
     try:
-        async with asyncio.timeout(LOCK_WAIT_S):
+        async with asyncio.timeout(wait_s):
             await lock.acquire()
     except TimeoutError:
         raise DeviceError(f"{name} is busy with another action; retry later") from None

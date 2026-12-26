@@ -1,12 +1,14 @@
 """toast under the message policy: senders, requested or not, quiet hours, sleep, history. No device is contacted."""
 
 import asyncio
+import inspect
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 import adbops
+import inventory
 import messages
 import tools
 import webos
@@ -25,6 +27,9 @@ GRANDPARENTS = {
     "household": "grandparents",
 }
 LG = {"name": "family-lg", "type": "webos", "ip": "192.0.2.3", "household": "family"}
+
+
+REAL_TOAST = adbops.toast
 
 
 def go(coro: Any) -> Any:
@@ -67,7 +72,9 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, policy: dict[str, Any])
     async def minutes(dev: dict[str, Any]) -> int | None:
         return state.clock
 
-    async def webos_toast(dev: dict[str, Any], message: str) -> dict[str, Any]:
+    async def webos_toast(
+        dev: dict[str, Any], message: str, **kw: Any
+    ) -> dict[str, Any]:
         state.webos.append(message)
         return {"toast": message}
 
@@ -308,3 +315,127 @@ def test_the_toast_tool_is_allowed_over_playback(
         )
     )
     assert body["shown"] is True
+
+
+def person(device: str, text: str = "Dinner.") -> Any:
+    return go(tools.do_toast(device, text, actor="pat", person=True))
+
+
+@pytest.mark.parametrize("clock", [23 * 60, 3 * 60, None, 12 * 60])
+def test_a_person_is_shown_at_any_hour(rig: Rig, clock: int | None) -> None:
+    rig.clock = clock
+    assert person("family-shield")["shown"] is True
+    assert rig.sent[0]["message"] == "Dinner." and rig.woke == 0
+    assert messages.history("family-shield")[0]["sender"] == "pat"
+
+
+def test_only_a_person_is_shown_when_the_policy_lists_no_operator_push(
+    rig: Rig, policy: dict[str, Any]
+) -> None:
+    policy["unrequested_kinds"] = ["media_ready"]
+    agent = go(tools.do_toast("family-shield", "x", kind="operator_push"))
+    assert agent["error"].startswith("not_allowed") and rig.sent == []
+    assert person("family-shield")["shown"] is True
+
+
+def test_a_person_waits_only_briefly_for_a_busy_tv(
+    monkeypatch: pytest.MonkeyPatch, rig: Rig
+) -> None:
+    monkeypatch.setattr(tools, "PERSON_LOCK_WAIT_S", 0.05)
+
+    async def both() -> Any:
+        async with inventory.device_lock("family-shield"):
+            return await asyncio.wait_for(
+                tools.do_toast("family-shield", "x", person=True), 2
+            )
+
+    assert "busy" in go(both())["error"] and rig.sent == []
+
+
+def test_a_person_gets_every_answer_before_the_panel_gives_up() -> None:
+    android = adbops.PERSON_READY_TIMEOUT_S + 5 + adbops.OVERLAY_SETTLE_S
+    assert tools.PERSON_LOCK_WAIT_S + webos.PERSON_TOAST_TIMEOUT_S < 25
+    assert tools.PERSON_LOCK_WAIT_S + android < 25
+
+
+def test_a_person_is_told_when_an_android_tv_does_not_answer(
+    monkeypatch: pytest.MonkeyPatch, rig: Rig
+) -> None:
+    async def silent(dev: dict[str, Any]) -> str:
+        await asyncio.sleep(5)
+        return "serial"
+
+    monkeypatch.setattr(adbops, "toast", REAL_TOAST)
+    monkeypatch.setattr(adbops, "require_device", silent)
+    monkeypatch.setattr(adbops, "PERSON_READY_TIMEOUT_S", 0.05)
+    assert person("family-shield")["error"].startswith("no_answer")
+    assert messages.history("family-shield")[0]["shown"] is False
+
+
+def test_a_person_is_shown_on_an_lg_tv(rig: Rig) -> None:
+    body = person("family-lg")
+    assert rig.webos == ["Dinner."] and "dropped" not in body
+
+
+def test_a_person_is_shown_while_the_paired_box_plays(
+    monkeypatch: pytest.MonkeyPatch, rig: Rig
+) -> None:
+    async def busy(_: str) -> str:
+        return "box"
+
+    monkeypatch.setattr(tools, "_busy_feeder", busy)
+    assert person("family-shield")["shown"] is True and rig.woke == 0
+
+
+@pytest.mark.parametrize("wakefulness", ["Asleep", "Dozing", "Dreaming"])
+def test_a_person_never_wakes_a_sleeping_tv_and_is_told_so(
+    monkeypatch: pytest.MonkeyPatch, rig: Rig, wakefulness: str
+) -> None:
+    async def require_device(dev: dict[str, Any]) -> str:
+        return "serial"
+
+    async def read(serial: str, command: str) -> str:
+        if command.startswith("pm path"):
+            return "package:/data/app/overlay.apk"
+        if command.startswith("appops"):
+            return "SYSTEM_ALERT_WINDOW: allow"
+        assert "mWakefulness" in command, command
+        return f"  mWakefulness={wakefulness}"
+
+    def never(*_: Any, **__: Any) -> int:
+        raise AssertionError("nothing may be sent to a sleeping TV")
+
+    monkeypatch.setattr(adbops, "toast", REAL_TOAST)
+    monkeypatch.setattr(adbops, "require_device", require_device)
+    monkeypatch.setattr(adbops, "read", read)
+    monkeypatch.setattr(adbops, "overlay_http_post", never)
+    rig.awake = False
+    body = person("family-shield")
+    assert body["error"].startswith("screen_not_on")
+    assert body["next_step"] == "Turn the TV on, then send the message again."
+    assert rig.woke == 0
+    assert messages.history("family-shield")[0]["shown"] is False
+
+
+@pytest.mark.parametrize("sender", ["operator", "assistant"])
+def test_an_agent_message_keeps_quiet_hours_sleep_and_lg_checks(
+    rig: Rig, sender: str
+) -> None:
+    def agent(device: str) -> Any:
+        return go(
+            tools.do_toast(
+                device, "x", sender, False, "media_ready", "family", actor="pat"
+            )
+        )
+
+    rig.clock = 23 * 60
+    assert agent("family-shield")["dropped"] == "quiet_hours"
+    rig.clock, rig.awake = 12 * 60, False
+    assert agent("family-shield")["dropped"] == "asleep"
+    assert agent("family-lg")["dropped"] == "unsupported"
+    assert rig.sent == [] and rig.webos == [] and rig.woke == 0
+
+
+def test_the_mcp_toast_tool_is_never_a_person(rig: Rig) -> None:
+    assert go(tools.toast("family-lg", "x"))["dropped"] == "unsupported"
+    assert "person" not in inspect.signature(tools.toast).parameters

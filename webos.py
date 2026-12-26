@@ -34,6 +34,8 @@ HANDSHAKE_CLOSED = "Connection closed during handshake"
 STANDBY_MARK = "handshake closed by the TV"
 MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 TOAST_MAX_CHARS = 200
+# The panel page gives up on a reply after 25 s. This plus tools.PERSON_LOCK_WAIT_S stays under that.
+PERSON_TOAST_TIMEOUT_S = 18
 
 # Allowlisted key name -> pointer-socket button name (aiowebostv.buttons.BUTTONS).
 BUTTONS = {
@@ -366,13 +368,48 @@ async def launch(dev: dict[str, Any], app_id: str) -> dict[str, Any]:
     return {"launched": app_id}
 
 
-async def toast(dev: dict[str, Any], message: str) -> dict[str, Any]:
+async def toast(
+    dev: dict[str, Any], message: str, require_screen: bool = False
+) -> dict[str, Any]:
+    """Show a message.
+
+    require_screen=True sends it at most once, and raises screen_not_on or no_answer when it was not
+    sent, or unconfirmed when it was sent and the TV did not reply.
+    """
     text = message.strip()
     if not text or len(text) > TOAST_MAX_CHARS:
         raise DeviceError(f"toast needs 1-{TOAST_MAX_CHARS} characters")
+    unconfirmed = DeviceError("unconfirmed: message sent, no reply from the TV")
+    sent = False
 
     async def show(tv: WebOsClient) -> None:
+        nonlocal sent
+        if require_screen:
+            if sent:
+                raise unconfirmed
+            if not tv.tv_state.is_screen_on:
+                raise DeviceError("screen_not_on: the TV's screen is off")
+            sent = True
         await tv.send_message(text)
 
-    await call(dev, show)
+    if not require_screen:
+        await call(dev, show)
+        return {"toast": text}
+    try:
+        async with asyncio.timeout(PERSON_TOAST_TIMEOUT_S):
+            await call(dev, show)
+    except TimeoutError:
+        if sent:
+            raise unconfirmed from None
+        raise DeviceError(
+            f"no_answer: nothing from the TV in {PERSON_TOAST_TIMEOUT_S} s"
+        ) from None
+    except DeviceError as exc:
+        if sent and "timed out" in str(exc):
+            raise unconfirmed from None
+        if STANDBY_MARK in str(exc):
+            raise DeviceError("screen_not_on: the TV is in standby") from None
+        if "timed out" in str(exc):
+            raise DeviceError(f"no_answer: {exc}") from None
+        raise
     return {"toast": text}

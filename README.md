@@ -116,6 +116,8 @@ Senders: `sender=operator` reaches any TV. The assistant sender needs `household
 
 An Android message is `shown: true` only after HTTP 200 from TvOverlay and a visible overlay window. `image` takes an `http(s)` URL or `mdi:<name>`. The panel lists the last 50 messages per TV (`GET /api/messages/<device>`).
 
+A message a person sends from the web panel skips the sender, quiet-hours, and paired-device checks, and goes to LG TVs too. It never wakes a TV. When the TV cannot show it, the panel says why: `screen_not_on` (asleep, screen off, or an Android screen saver), `no_answer` (the TV did not reply, so nothing was sent), `unconfirmed` (sent to an LG TV that did not reply; it is not sent twice), or that the TV is busy with another action. An LG TV does not confirm that a message appeared, so the panel says only that it was sent.
+
 ```text
 toast device=<tv> message="Your movie is ready." sender=assistant kind=media_ready household=<household>
 ```
@@ -167,7 +169,7 @@ On a device with `allowed_apps`, an exact label shared by several apps prefers t
 
 The allow list never depends on the device's app list: Android's `cmd package query-activities` (used by `list_apps`) omits disabled and hidden packages, and the policy checks the resolved id itself.
 
-In-use refusal (agent verbs): a Shield or Fire OS device that is awake and playing, or open in an app other than its home screen, TvOverlay, or (Fire OS) an HDMI input; an LG TV whose media pipeline reports anything but `unloaded`. For agent verbs, a state that cannot be read (offline, unpaired, unparseable) counts as in use, so a fully off LG TV needs `force=true` to wake. A command that switches, powers, or presses a key on a TV is refused the same way while a device whose `paired_tv` is that TV is in use or cannot be read; reading or canceling a sleep timer skips that check. A requested message never wakes a sleeping TV in that state; it is dropped as `paired_in_use`. The web panel has no in-use refusal and no prompt: a person's button press runs at once. Plex in front is idle only when the device's own Plex session is stopped or absent and the Plex server holds no session for it. Not visible: an LG app with no media session (a menu or store page), and what plays on an HDMI input with no paired device.
+In-use refusal (agent verbs): a Shield or Fire OS device that is awake and playing, or open in an app other than its home screen, TvOverlay, or (Fire OS) an HDMI input; an LG TV whose media pipeline reports anything but `unloaded`. For agent verbs, a state that cannot be read (offline, unpaired, unparseable) counts as in use, so a fully off LG TV needs `force=true` to wake. A command that switches, powers, or presses a key on a TV is refused the same way while a device whose `paired_tv` is that TV is in use or cannot be read; reading or canceling a sleep timer skips that check. A requested message never wakes a sleeping TV in that state; it is dropped as `paired_in_use`. The web panel has no in-use refusal and no prompt: a person's button press or message runs at once. Plex in front is idle only when the device's own Plex session is stopped or absent and the Plex server holds no session for it. Not visible: an LG app with no media session (a menu or store page), and what plays on an HDMI input with no paired device.
 
 ## Compose example
 
