@@ -494,6 +494,9 @@ async def _restart_plex(request: Request, name: str, data: dict[str, Any]) -> Re
             )
     _last_plex_restart = now
     result = await plexrestart.restart()
+    # Held during the call against a double press; only a restart that happened keeps the limit.
+    if not result.get("restarted") and _last_plex_restart == now:
+        _last_plex_restart = None
     audit.info(
         "plex-restart user=%s result=%s",
         json.dumps(_user(request)),
@@ -528,10 +531,17 @@ async def _api_post(request: Request, what: str, name: str) -> Response:
     if limited:
         return limited
     # No in-use check here: it is for agents. A person at the panel presses a button on purpose.
-    if what == "home":
-        return JSONResponse(await tools.do_go_home(name))
-    if what == "open":
-        return JSONResponse(await tools.do_open_app(name, str(data.get("app", ""))))
+    if what in ("home", "open", "launch"):
+        app = str(data.get("app", ""))
+        if what == "home":
+            body = await tools.do_go_home(name)
+        elif what == "open":
+            body = await tools.do_open_app(name, app)
+        else:
+            body = await tools.do_launch(name, app)
+        # The launch grace is for an agent's own launch, never for a person's.
+        tools.forget_opened(name)
+        return JSONResponse(body)
     if what == "wake":
         return JSONResponse(await tools.do_wake(name))
     if what == "key":
@@ -539,8 +549,6 @@ async def _api_post(request: Request, what: str, name: str) -> Response:
         if data.get("long_press") is True:
             return JSONResponse(await tools.do_key(name, key, long_press=True))
         return JSONResponse(await tools.do_key(name, key))
-    if what == "launch":
-        return JSONResponse(await tools.do_launch(name, str(data.get("app", ""))))
     if what == "toast":
         return JSONResponse(
             await tools.do_toast(

@@ -189,3 +189,37 @@ def test_module_never_touches_docker_directly() -> None:
     text = Path(plexrestart.__file__).read_text()
     assert "docker" not in text.lower().replace("docker socket", "")
     assert "subprocess" not in text
+
+
+@pytest.mark.parametrize(
+    ("reply", "status"),
+    [
+        ({"busy": True, "error": "busy: Plex maintenance is running"}, 409),
+        ({"error": "failed: the host could not restart Plex"}, 502),
+    ],
+)
+def test_a_retry_after_no_restart_is_not_refused(
+    monkeypatch: pytest.MonkeyPatch, reply: dict[str, object], status: int
+) -> None:
+    run = AsyncMock(side_effect=[reply, {"restarted": True}])
+    monkeypatch.setattr(panel.plexrestart, "restart", run)
+    assert call("restartplex", {"confirm": "plex"}, name="plex").status_code == status
+    assert call("restartplex", {"confirm": "plex"}, name="plex").status_code == 200
+    # The restart that worked starts the limit.
+    assert call("restartplex", {"confirm": "plex"}, name="plex").status_code == 429
+    assert run.await_count == 2
+
+
+def test_a_second_press_during_a_restart_starts_no_second_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[int] = []
+
+    async def slow() -> dict[str, object]:
+        assert panel._last_plex_restart is not None
+        seen.append(1)
+        return {"restarted": True}
+
+    monkeypatch.setattr(panel.plexrestart, "restart", slow)
+    assert call("restartplex", {"confirm": "plex"}, name="plex").status_code == 200
+    assert seen == [1]
