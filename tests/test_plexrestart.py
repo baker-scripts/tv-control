@@ -7,6 +7,7 @@ import os
 import socket
 import tempfile
 import threading
+import time
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -150,14 +151,16 @@ def test_button_is_rendered_for_admin_only() -> None:
     assert "plex-confirm" not in page("tv-site-home")
 
 
-def serve(path: str, reply: bytes) -> threading.Thread:
+def serve(path: str, *parts: bytes) -> threading.Thread:
     srv = socket.socket(socket.AF_UNIX)
     srv.bind(path)
     srv.listen(1)
 
     def run() -> None:
         conn, _ = srv.accept()
-        conn.sendall(reply)
+        for part in parts:
+            conn.sendall(part)
+            time.sleep(0.05)
         conn.close()
         srv.close()
 
@@ -178,6 +181,15 @@ def test_client_reads_the_unit_reply(reply: bytes, ok: bool) -> None:
         thread.join(2)
     assert ("restarted" in out) is ok
     assert ok or "error" in out
+
+
+def test_client_reads_a_reply_that_arrives_in_two_parts() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "r.sock")
+        thread = serve(path, b"resta", b"rted\n")
+        out = asyncio.run(plexrestart.restart(path))
+        thread.join(2)
+    assert out == {"restarted": True}
 
 
 def test_client_reports_a_missing_socket() -> None:

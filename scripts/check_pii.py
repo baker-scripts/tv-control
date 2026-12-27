@@ -121,8 +121,8 @@ def scan(paths: list[Path], terms: list[tuple[str, re.Pattern[str]]]) -> list[st
     findings = []
     for path in paths:
         try:
-            text = path.read_text()
-        except UnicodeDecodeError, FileNotFoundError, IsADirectoryError:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except FileNotFoundError, IsADirectoryError:
             continue
         for no, line in enumerate(text.splitlines(), 1):
             for label in sorted(set(line_hits(line, terms))):
