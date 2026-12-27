@@ -172,7 +172,50 @@ def test_send_key_with_expect_app_checks_first(
     assert "screen_mismatch" in body["error"]
     assert not any(e.startswith("key") for e in device.log)
     device.fronts = [PLEX]
-    assert go(tools.send_key("shield-a", "OK", expect_app=PLEX)) == {"sent": "OK"}
+    body = go(tools.send_key("shield-a", "OK", expect_app=PLEX))
+    assert body == {"device": "shield-a", "sent": "OK"}
+
+
+def _racing_key(
+    device: Device, monkeypatch: pytest.MonkeyPatch, **expect: str
+) -> tuple[dict[str, Any], list[str]]:
+    """Press OK while a launch waits for the device; also return the app in front at each press."""
+    fronts_at_press: list[str] = []
+
+    async def do_key(device_name: str, key: str) -> dict[str, Any]:
+        await asyncio.sleep(0.01)
+        fronts_at_press.append(device.fronts[0])
+        return {"sent": key}
+
+    monkeypatch.setattr(tools, "do_key", do_key)
+
+    async def launch(dev: dict[str, Any]) -> dict[str, Any]:
+        device.fronts = [tools.SHIELD_HOME_APP]
+        return {}
+
+    async def race() -> dict[str, Any]:
+        press = asyncio.create_task(tools.send_key("shield-a", "OK", **expect))
+        while expect and not device.log:
+            await asyncio.sleep(0)
+        await asyncio.gather(press, tools.guarded("shield-a", launch))
+        return press.result()
+
+    return go(race()), fronts_at_press
+
+
+def test_send_key_with_expect_app_holds_the_device_until_the_press(
+    device: Device, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body, fronts = _racing_key(device, monkeypatch, expect_app=PLEX)
+    assert body["sent"] == "OK" and fronts == [PLEX]
+    assert device.fronts == [tools.SHIELD_HOME_APP]
+
+
+def test_send_key_without_expect_app_never_waits_for_the_device(
+    device: Device, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body, fronts = _racing_key(device, monkeypatch)
+    assert body["sent"] == "OK" and fronts == [tools.SHIELD_HOME_APP]
 
 
 def test_send_key_without_expectations_is_unchanged(

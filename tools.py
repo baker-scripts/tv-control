@@ -963,21 +963,23 @@ async def do_navigate(
 
 
 async def screen_guard(
-    device: str, expect_app: str, expect_focus: str
-) -> dict[str, Any] | None:
-    """None when no expectation is set or the screen matches; otherwise the error reply."""
+    device: str,
+    expect_app: str,
+    expect_focus: str,
+    press: Callable[[], Awaitable[dict[str, Any]]],
+) -> dict[str, Any]:
+    """Press; with an expectation set, check the screen and press under one device lock."""
     if not expect_app and not expect_focus:
-        return None
+        return await press()
 
     async def act(dev: dict[str, Any]) -> dict[str, Any]:
         _require_adb(dev, "expect_app")
         if not expect_app:
             raise DeviceError("expect_focus needs expect_app")
         await check_screen(dev, expect_app, expect_focus)
-        return {}
+        return await press()
 
-    body = await guarded(device, act, locked=False)
-    return body if "error" in body else None
+    return await guarded(device, act)
 
 
 def plex_deep_link(machine_id: str, rating_key: str, view_offset_ms: int = 0) -> str:
@@ -2201,14 +2203,16 @@ async def send_key(
     reads current_screen first and refuses with screen_mismatch. For key sequences use navigate."""
 
     async def act() -> dict[str, Any]:
-        mismatch = await screen_guard(device, expect_app, expect_focus)
-        if mismatch:
-            return mismatch
         if long_press:
             return await do_key(device, key, long_press=True)
         return await do_key(device, key)
 
-    return await gated(device, force, act, paired=True)
+    return await gated(
+        device,
+        force,
+        lambda: screen_guard(device, expect_app, expect_focus, act),
+        paired=True,
+    )
 
 
 @mcp.tool()
