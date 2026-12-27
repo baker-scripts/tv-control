@@ -423,7 +423,7 @@ def test_app_label_uses_apk_name(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setattr(adbops, "apk_label", lambda _path: "Pretty Name")
     assert go(adbops.read_label("s", "org.example.app")) == "Pretty Name"
-    assert appcache.app_title("org.example.app", "Pretty Name")
+    assert appcache.app_title("org.example.app", "Pretty Name") == "Pretty Name"
 
 
 def test_save_undo_writes_state(
