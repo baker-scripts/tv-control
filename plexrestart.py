@@ -25,7 +25,7 @@ async def restart(path: str | None = None) -> dict[str, Any]:
             "error": f"unavailable: Plex restart socket not reachable ({exc.strerror})"
         }
     try:
-        reply = await asyncio.wait_for(reader.read(64), TIMEOUT_S)
+        reply = await asyncio.wait_for(reader.readline(), TIMEOUT_S)
     except TimeoutError:
         return {"error": f"timeout: no answer within {TIMEOUT_S:.0f} s"}
     except OSError as exc:
