@@ -380,6 +380,46 @@ def test_list_apps_stops_pulling_at_the_budget_and_reuses_cached_labels(
     assert partial is False and pulls == ["a.one", "a.three", "a.two"]
 
 
+def _refresh_one_app(
+    monkeypatch: pytest.MonkeyPatch, partial: bool
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Refresh a one-app list; return the refresh reply, the cache entry, and the list reply."""
+
+    async def lists(dev: dict[str, Any]) -> tuple[dict[str, list[Any]], bool]:
+        return {"apps": [{"id": "a.one", "title": "One"}]}, partial
+
+    async def get_device(name: str) -> dict[str, Any]:
+        return FIRE
+
+    monkeypatch.setattr(tools, "_live_lists", lists)
+    monkeypatch.setattr(tools, "get_device", get_device)
+    refreshed = run(tools.refresh_lists("fire-a"))
+    entry = appcache.get("fire-a", "apps")
+    assert entry is not None
+    return refreshed, entry, run(tools.do_list_apps("fire-a"))
+
+
+def test_partial_app_list_is_flagged_and_goes_stale_soon(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    refreshed, entry, listed = _refresh_one_app(monkeypatch, partial=True)
+    assert refreshed["partial"] is True and listed["partial"] is True
+    assert listed["apps"] == [{"id": "a.one", "title": "One"}]
+    end = entry["fetched_at"] + appcache.PARTIAL_TTL_S
+    assert appcache.is_fresh(entry, now=end - 1)
+    assert not appcache.is_fresh(entry, now=end + 1)
+
+
+def test_complete_app_list_has_no_partial_flag_and_stays_fresh_for_a_day(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    refreshed, entry, listed = _refresh_one_app(monkeypatch, partial=False)
+    assert "partial" not in refreshed and "partial" not in listed
+    end = entry["fetched_at"] + appcache.TTL_S
+    assert appcache.is_fresh(entry, now=end - 1)
+    assert not appcache.is_fresh(entry, now=end + 1)
+
+
 def test_a_label_miss_is_not_retried_for_a_week() -> None:
     """A system package with no readable label cost a pull on every hourly read."""
     appcache.put_label("d", "com.android.documentsui", None, now=0)
