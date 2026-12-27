@@ -98,3 +98,16 @@ def test_no_personal_values_in_tracked_files() -> None:
     terms, _ = check.load_terms()
     found = check.scan(check.tracked(), terms)
     assert not found, found
+
+
+def test_a_byte_that_is_not_utf8_does_not_hide_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(check, "ROOT", tmp_path)
+    leak = tmp_path / "notes.txt"
+    leak.write_bytes(b"caf\xe9\nroom Zorgblat\n")
+    clean = tmp_path / "clean.txt"
+    clean.write_bytes(b"caf\xe9\n")
+    assert check.scan([leak, clean, tmp_path / "gone"], TERMS) == [
+        "notes.txt:2: listed term"
+    ]
