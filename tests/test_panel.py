@@ -1039,7 +1039,10 @@ def test_home_screen_icons_are_opaque_and_sized_as_declared() -> None:
         r'<link rel="apple-touch-icon" sizes="180x180" href="([^"]+)">', panel.PAGE
     )
     assert touch, "no 180x180 apple-touch-icon link"
-    assert _png(touch[1]) == (180, 180, "RGB")
+    # The reverse proxy serves this path without sign-in, from a copy of icon-180.png.
+    assert touch[1] == "/apple-touch-icon.png"
+    source = Image.open(panel.STATIC / "icon-180.png")
+    assert (source.width, source.height, source.mode) == (180, 180, "RGB")
     icons = json.loads(panel.MANIFEST)["icons"]
     assert [(i["sizes"], i["purpose"]) for i in icons] == [
         ("192x192", "any"),
