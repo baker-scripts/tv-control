@@ -78,17 +78,20 @@ def server() -> Iterator[str]:
 
     async def favorites(name: str) -> dict[str, Any]:
         found = [
-            {"kind": "app", "app": "com.plexapp.android", "label": "Plex"},
-            {"kind": "app", "app": "com.netflix.ninja", "label": "Netflix"},
+            {"kind": "input", "input": "HDMI_1", "label": "Netflix"},
             {"kind": "sleep", "minutes": 30, "label": "Sleep 30 min"},
         ]
         return {"device": name, "favorites": found if name == "shield-a" else []}
 
     mp.setattr(panel.tools, "do_favorites", favorites)
+    quick = [
+        {"id": "com.plexapp.android", "label": "Plex"},
+        {"id": "com.netflix.ninja", "label": "Netflix"},
+    ]
+    mp.setattr(panel.tools, "do_quick_apps", AsyncMock(return_value={"apps": quick}))
     for verb in (
         "do_health",
         "do_list_apps",
-        "do_quick_apps",
         "do_list_inputs",
         "do_sleep_timer",
     ):
@@ -224,12 +227,14 @@ def test_favorites_row_hides_netflix_and_uses_guarded_routes(
     page.goto(server + "/#device=shield-a")
     card = page.locator('.device[data-dev="shield-a"]')
     card.locator(".favorites button").first.wait_for()
+    card.locator(".quick button").first.wait_for()
+    assert card.locator(".quick button").all_inner_texts() == ["Plex"]
     labels = card.locator(".favorites button").all_inner_texts()
-    assert labels == ["Plex", "Sleep 30 min"]
+    assert labels == ["Sleep 30 min"]
     assert card.locator(".favorites").is_visible()
     other = page.locator('.device[data-dev="lg-a"] .favorites')
     assert other.count() == 1 and other.is_hidden()
-    card.locator(".favorites button", has_text="Plex").click()
+    card.locator(".quick button", has_text="Plex").click()
     page.locator("#snackbar", has_text="Plex is open on the TV.").wait_for()
     assert page.locator("dialog[open]").count() == 0
     context.close()

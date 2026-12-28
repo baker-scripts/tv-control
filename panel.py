@@ -349,7 +349,7 @@ def _card(dev: dict[str, Any], admin: bool = True) -> str:
 {typing}{inputs}<details class="secondary" open><summary>Send a message</summary><form class="message-form"><label for="{msg_id}">Send a message to the TV</label><div class="row"><input id="{msg_id}" class="toast" maxlength="200" placeholder="Short message" autocomplete="off"><button type="submit">Send message</button></div></form>
 <details class="history"><summary>Recent messages</summary><ol class="history-list"></ol></details></details>
 <details class="tools"><summary>Apps &amp; tools</summary>
-<details><summary>All apps</summary><label>Search installed apps<input class="app-search" type="search" placeholder="App name or package"></label><div class="app-list"></div><p class="appnote muted"></p><button data-act="refresh">Refresh app list</button></details>
+<details><summary>More apps</summary><label>Search installed apps<input class="app-search" type="search" placeholder="App name or package"></label><div class="app-list"></div><p class="appnote muted"></p><button data-act="refresh">Refresh app list</button></details>
 <details><summary>Sleep timer <span class="timer-detail">15 / 30 / 60 / 90 min</span></summary><div class="timer row">{presets}<button data-act="timer" data-min="0">Cancel timer</button></div></details>
 {find}{screenshot}{setup}<details><summary>Connection details</summary><pre class="status">Checking…</pre></details><pre class="result" hidden></pre>
 </details></div></div>
@@ -407,15 +407,12 @@ async def api_get(request: Request) -> Response:
     if what == "whatison":
         return JSONResponse(await tools.do_what_is_on(name))
     if what == "apps":
-        return JSONResponse(
-            await tools.launchable_apps(
-                name, await tools.do_list_apps(name, refresh, background=True)
-            )
-        )
+        listed = await tools.do_list_apps(name, refresh, background=True)
+        return JSONResponse(_with_icons(await tools.launchable_apps(name, listed)))
     if what == "inputs":
         return JSONResponse(await tools.do_list_inputs(name, refresh, background=True))
     if what == "quickapps":
-        return JSONResponse(await tools.do_quick_apps(name))
+        return JSONResponse(_with_icons(await tools.do_quick_apps(name)))
     if what == "favorites":
         return JSONResponse(await tools.do_favorites(name))
     if what == "sleeptimer":
@@ -619,6 +616,14 @@ async def _api_post(request: Request, what: str, name: str) -> Response:
 
 
 STATIC = Path(__file__).parent / "static"
+# Other ids of an app whose icon is shipped under static/apps/<package id>.png.
+ICON_ALIASES = {
+    "org.smarttube.beta": "org.smarttube.stable",
+    "youtube.leanback.v4": "com.google.android.youtube.tv",
+    "youtube.leanback.ytv.v1": "com.google.android.youtube.tvunplugged",
+    "plex": "com.plexapp.android",
+    "spotify-beehive": "com.spotify.tv.android",
+}
 IMMUTABLE = "public, max-age=31536000, immutable"
 EVENT_INTERVAL_S = 10
 
@@ -627,7 +632,11 @@ def _load_assets() -> tuple[dict[str, tuple[bytes, str]], dict[str, str]]:
     """Hash each asset into its file name so a year-long cache never serves stale code."""
     assets: dict[str, tuple[bytes, str]] = {}
     urls: dict[str, str] = {}
-    for path in sorted(STATIC.glob("panel.*")) + sorted(STATIC.glob("icon-*.png")):
+    for path in [
+        *sorted(STATIC.glob("panel.*")),
+        *sorted(STATIC.glob("icon-*.png")),
+        *sorted(STATIC.glob("apps/*.png")),
+    ]:
         if path.name == "panel.html":
             continue
         data = path.read_bytes()
@@ -640,6 +649,17 @@ def _load_assets() -> tuple[dict[str, tuple[bytes, str]], dict[str, str]]:
 
 
 ASSETS, ASSET_URLS = _load_assets()
+
+
+def _with_icons(body: dict[str, Any]) -> dict[str, Any]:
+    """body with an icon URL on each app; None means the page draws a letter tile."""
+    if "apps" not in body:
+        return body
+    apps = [
+        {**a, "icon": ASSET_URLS.get(f"{ICON_ALIASES.get(a['id'], a['id'])}.png")}
+        for a in body["apps"]
+    ]
+    return {**body, "apps": apps}
 
 
 def _fill(template: str) -> str:

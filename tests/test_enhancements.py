@@ -58,7 +58,12 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         return ["netflix"]
 
     monkeypatch.setattr(tools, "get_device", get_device)
+
+    async def quick() -> list[dict[str, Any]]:
+        return []
+
     monkeypatch.setattr(tools, "load_denied_apps", denied)
+    monkeypatch.setattr(tools, "load_quick_apps", quick)
     monkeypatch.delenv("HA_URL", raising=False)
     monkeypatch.delenv("HA_TOKEN", raising=False)
 
@@ -347,12 +352,7 @@ def test_default_favorites_are_the_installed_big_three_plus_a_timer() -> None:
     ]
     appcache.put("shield-a", "apps", items)
     body = run(tools.do_favorites("shield-a"))
-    kinds = [(f["kind"], f.get("app") or f.get("minutes")) for f in body["favorites"]]
-    assert kinds == [
-        ("app", "com.plexapp.android"),
-        ("app", "org.smarttube.stable"),
-        ("sleep", 30),
-    ]
+    assert [(f["kind"], f["minutes"]) for f in body["favorites"]] == [("sleep", 30)]
     assert body["skipped"] == []
 
 
@@ -368,7 +368,6 @@ def test_configured_favorites_replace_the_defaults() -> None:
     }
     body = run(tools.do_favorites("shield-a"))
     assert [(f["kind"], f["label"]) for f in body["favorites"]] == [
-        ("app", "Movies"),
         ("input", "HDMI_2"),
         ("sleep", "Bedtime"),
     ]
@@ -411,8 +410,10 @@ def test_favorites_respect_the_allowed_apps_list() -> None:
         ],
     }
     body = run(tools.do_favorites("shield-a"))
-    assert [f["app"] for f in body["favorites"]] == ["com.plexapp.android"]
+    assert body["favorites"] == []
     assert "allowlist" in body["skipped"][0]["why"]
+    listed = run(tools.do_quick_apps("shield-a"))["apps"]
+    assert [a["id"] for a in listed] == ["com.plexapp.android"]
 
 
 def test_unknown_device_favorites_answer_an_error() -> None:
