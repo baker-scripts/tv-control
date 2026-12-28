@@ -646,7 +646,6 @@ def _fill(template: str) -> str:
     return (
         template.replace("{{CSS}}", ASSET_URLS["panel.css"])
         .replace("{{JS}}", ASSET_URLS["panel.js"])
-        .replace("{{ICON180}}", ASSET_URLS["icon-180.png"])
         .replace("{{ICON192}}", ASSET_URLS["icon-192.png"])
         .replace("{{ICON512}}", ASSET_URLS["icon-512.png"])
         .replace("{{MASKABLE512}}", ASSET_URLS["icon-maskable-512.png"])
