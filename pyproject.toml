@@ -26,6 +26,10 @@ pythonpath = ["."]
 addopts = "-m 'not e2e' --cov --cov-report=term-missing:skip-covered --cov-fail-under=80"
 markers = ["e2e: Playwright smoke test (needs chromium); run with -m e2e"]
 
+# pre-commit runs this script with the host's python3, so keep its syntax at 3.12.
+[tool.ruff.per-file-target-version]
+"scripts/check_pii.py" = "py312"
+
 [tool.coverage.run]
 source = ["."]
 omit = ["tests/*", ".venv/*"]
