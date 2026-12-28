@@ -6,6 +6,7 @@ Examples use the documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.
 example.com / example.ts.net names.
 """
 
+import ast
 import importlib.util
 import re
 from pathlib import Path
@@ -31,6 +32,11 @@ TERMS = [
         re.compile(r"(?<![A-Za-z0-9])zorgblat(?![A-Za-z0-9])", re.IGNORECASE),
     )
 ]
+
+
+def test_script_parses_under_the_system_python() -> None:
+    # The pre-commit hook runs it with the host's python3 (3.12), not this project's 3.15.
+    ast.parse(SCRIPT.read_text(), feature_version=(3, 12))
 
 
 def ip(*parts: int) -> str:
