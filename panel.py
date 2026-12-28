@@ -342,7 +342,6 @@ def _card(dev: dict[str, Any], admin: bool = True) -> str:
 <div class="device-body"><div class="remote" aria-label="Remote control"><div class="dpad">{dpad}</div>
 <div class="controls nav-keys"><button data-key="BACK">Back</button><button data-act="home">Home</button>{hold}</div>
 <div class="playback" role="group" aria-label="Playback">{playback}</div>
-<button class="play-pause" data-key="MEDIA_PLAY_PAUSE">Play / pause</button>
 <div class="controls volume" role="group" aria-label="Volume">{volume}</div>{note}</div>
 <div class="extras"><p class="quick-label muted">Open an app</p><div class="quick" aria-label="Open an app"><p class="muted">Loading installed apps…</p></div>
 <div class="row favorites" aria-label="Favorites" hidden></div>

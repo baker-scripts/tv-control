@@ -993,7 +993,6 @@ def test_card_reads_like_a_remote_with_power_last() -> None:
         'data-act="home"',
         'data-long="1"',
         *(f'data-key="{key}"' for key in MEDIA_ROW),
-        'data-key="MEDIA_PLAY_PAUSE"',
         'data-key="VOLUME_DOWN"',
         'data-key="VOLUME_MUTE"',
         'data-key="VOLUME_UP"',
@@ -1008,6 +1007,14 @@ def test_card_reads_like_a_remote_with_power_last() -> None:
     assert places == sorted(places), list(zip(order, places, strict=True))
     for label in ("Previous", "Rewind", "Play", "Pause", "Fast forward", "Next"):
         assert f'aria-label="{label}"' in card
+
+
+@pytest.mark.parametrize("kind", ["shield", "firestick", "firetv", "webos"])
+def test_card_has_one_play_and_one_pause_button(kind: str) -> None:
+    card = panel._card({"name": "mock-tv", "type": kind})
+    assert card.count('data-key="MEDIA_PLAY"') == 1
+    assert card.count('data-key="MEDIA_PAUSE"') == 1
+    assert "MEDIA_PLAY_PAUSE" not in card
 
 
 def test_lg_card_offers_only_the_playback_keys_webos_has() -> None:
