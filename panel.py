@@ -37,6 +37,7 @@ import messages
 import plexrestart
 import scan
 import tools
+import webos
 from inventory import DeviceError, load_devices
 
 CSRF_HEADER = "x-tv-panel"
@@ -88,6 +89,16 @@ COMMIT_URL = os.environ.get(
     "TV_CONTROL_COMMIT_URL", "https://github.com/baker-scripts/tv-control/commit/"
 )
 BEST_EFFORT_BADGE = "TV power/volume/input: best-effort (no CEC)"
+
+# Key, screen-reader name, caption, icon path. Previous and Next skip a title; BACK leaves a screen.
+PLAYBACK_KEYS = (
+    ("MEDIA_PREVIOUS", "Previous", "Previous", "M6 5h2v14H6zM19 5v14l-10-7z"),
+    ("MEDIA_REWIND", "Rewind", "Rewind", "M11 6v12l-9-6zM21 6v12l-9-6z"),
+    ("MEDIA_PLAY", "Play", "Play", "M8 5v14l11-7z"),
+    ("MEDIA_PAUSE", "Pause", "Pause", "M7 5h4v14H7zM13 5h4v14h-4z"),
+    ("MEDIA_FAST_FORWARD", "Fast forward", "Fast fwd", "M13 6v12l9-6zM3 6v12l9-6z"),
+    ("MEDIA_NEXT", "Next", "Next", "M16 5h2v14h-2zM5 5v14l10-7z"),
+)
 
 SLEEP_PRESETS = (15, 30, 60, 90)
 QUICK_PHRASES = ("youtube", "@gmail.com", ".com")
@@ -239,19 +250,24 @@ def _card(dev: dict[str, Any], admin: bool = True) -> str:
         + "</button>"
         for key, label in keys
     )
-    keys = [
-        ("BACK", "Back"),
-        ("HOME", "Home"),
-        ("MEDIA_PLAY_PAUSE", "Play / pause"),
-        ("VOLUME_DOWN", "Volume −"),
-        ("VOLUME_MUTE", "Mute"),
-        ("VOLUME_UP", "Volume +"),
-    ]
-    controls = "".join(
-        f'<button data-key="{key}">{label}</button>' for key, label in keys
+    hold = (
+        "" if web else '<button data-key="DPAD_CENTER" data-long="1">Hold OK</button>'
     )
-    if not web:
-        controls += '<button data-key="DPAD_CENTER" data-long="1">Hold OK</button>'
+    # webOS has no button for some keys (skip to previous or next), so its card leaves them out.
+    playback = "".join(
+        f'<button data-key="{key}" aria-label="{label}"><svg viewBox="0 0 24 24" aria-hidden="true">'
+        f'<path d="{icon}"/></svg><span aria-hidden="true">{caption}</span></button>'
+        for key, label, caption, icon in PLAYBACK_KEYS
+        if not web or key in webos.BUTTONS
+    )
+    volume = "".join(
+        f'<button data-key="{key}">{label}</button>'
+        for key, label in (
+            ("VOLUME_DOWN", "Volume −"),
+            ("VOLUME_MUTE", "Mute"),
+            ("VOLUME_UP", "Volume +"),
+        )
+    )
     presets = "".join(
         f'<button data-act="timer" data-min="{m}">{m} min</button>'
         for m in SLEEP_PRESETS
@@ -321,20 +337,23 @@ def _card(dev: dict[str, Any], admin: bool = True) -> str:
 <div class="device-heading"><div><h1>{name}</h1><p class="connection">Checking connection…</p><p class="paths muted"></p>{badge}</div><div class="device-meta"><span class="state-chip" role="status" hidden></span><span class="device-type">{html.escape(dev.get("type", ""))}</span></div></div>
 <p class="reach-alert" role="alert" hidden>Can't reach this TV</p><p class="ip-alert" role="alert" hidden></p>
 <p class="offline-note" hidden></p>
-<div class="now" aria-live="polite"><p class="now-label">On now</p><p class="foreground">Looking for the current app…</p></div>
-<div class="row favorites" aria-label="Favorites" hidden></div>
+<div class="now" aria-live="polite"><p class="now-label">On now</p><p class="foreground">Looking for the current app…</p><p class="timer-status">Sleep timer · <span class="countdown" role="timer">Off</span></p></div>
 {preview}{banner}
-<p class="timer-status">Sleep timer · <span class="countdown" role="timer">Off</span></p>
-<div class="row power"><button data-act="home">Home</button><button data-act="power-on">On</button><button data-act="power-off" class="danger">Power off</button>{find}</div>
-<details class="secondary" open><summary>Send a message</summary><form class="message-form"><label for="{msg_id}">Send a message to the TV</label><div class="row"><input id="{msg_id}" class="toast" maxlength="200" placeholder="Short message" autocomplete="off"><button type="submit">Send message</button></div></form>
+<div class="device-body"><div class="remote" aria-label="Remote control"><div class="dpad">{dpad}</div>
+<div class="controls nav-keys"><button data-key="BACK">Back</button><button data-act="home">Home</button>{hold}</div>
+<div class="playback" role="group" aria-label="Playback">{playback}</div>
+<button class="play-pause" data-key="MEDIA_PLAY_PAUSE">Play / pause</button>
+<div class="controls volume" role="group" aria-label="Volume">{volume}</div>{note}</div>
+<div class="extras"><p class="quick-label muted">Open an app</p><div class="quick" aria-label="Open an app"><p class="muted">Loading installed apps…</p></div>
+<div class="row favorites" aria-label="Favorites" hidden></div>
+{typing}{inputs}<details class="secondary" open><summary>Send a message</summary><form class="message-form"><label for="{msg_id}">Send a message to the TV</label><div class="row"><input id="{msg_id}" class="toast" maxlength="200" placeholder="Short message" autocomplete="off"><button type="submit">Send message</button></div></form>
 <details class="history"><summary>Recent messages</summary><ol class="history-list"></ol></details></details>
-{inputs}<p class="quick-label muted">Open an app</p><div class="quick" aria-label="Open an app"><p class="muted">Loading installed apps…</p></div>
-<div class="remote" aria-label="Remote control"><div class="dpad">{dpad}</div><div class="controls">{controls}</div>{typing}{note}</div>
 <details class="tools"><summary>Apps &amp; tools</summary>
 <details><summary>All apps</summary><label>Search installed apps<input class="app-search" type="search" placeholder="App name or package"></label><div class="app-list"></div><p class="appnote muted"></p><button data-act="refresh">Refresh app list</button></details>
 <details><summary>Sleep timer <span class="timer-detail">15 / 30 / 60 / 90 min</span></summary><div class="timer row">{presets}<button data-act="timer" data-min="0">Cancel timer</button></div></details>
-{screenshot}{setup}<details><summary>Connection details</summary><pre class="status">Checking…</pre></details><pre class="result" hidden></pre>
-</details></section>"""
+<button data-key="HOME">Home key</button>{find}{screenshot}{setup}<details><summary>Connection details</summary><pre class="status">Checking…</pre></details><pre class="result" hidden></pre>
+</details></div></div>
+<div class="row power" role="group" aria-label="Power"><button data-act="power-on">On</button><button data-act="power-off" class="danger">Power off</button></div></section>"""
 
 
 ADMIN_TOOLS = (

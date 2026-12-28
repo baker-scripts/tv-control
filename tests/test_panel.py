@@ -970,3 +970,47 @@ def test_an_agents_launch_keeps_its_grace(
     out = asyncio.run(getattr(panel.tools, verb)("mock-tv", PLEX_PKG, force=True))
     assert "error" not in out
     assert asyncio.run(panel.tools.in_use_refusal("mock-tv", False)) is None
+
+
+MEDIA_ROW = (
+    "MEDIA_PREVIOUS",
+    "MEDIA_REWIND",
+    "MEDIA_PLAY",
+    "MEDIA_PAUSE",
+    "MEDIA_FAST_FORWARD",
+    "MEDIA_NEXT",
+)
+
+
+def test_card_reads_like_a_remote_with_power_last() -> None:
+    card = panel._card({"name": "shield-a", "type": "shield", "inputs": ["x"]})
+    order = [
+        'class="now"',
+        'class="dpad"',
+        'data-key="BACK"',
+        'data-act="home"',
+        'data-long="1"',
+        *(f'data-key="{key}"' for key in MEDIA_ROW),
+        'data-key="MEDIA_PLAY_PAUSE"',
+        'data-key="VOLUME_DOWN"',
+        'data-key="VOLUME_MUTE"',
+        'data-key="VOLUME_UP"',
+        'class="quick"',
+        'class="text-form',
+        'class="message-form"',
+        '<details class="tools">',
+        'data-act="power-on"',
+        'data-act="power-off"',
+    ]
+    places = [card.index(marker) for marker in order]
+    assert places == sorted(places), list(zip(order, places, strict=True))
+    for label in ("Previous", "Rewind", "Play", "Pause", "Fast forward", "Next"):
+        assert f'aria-label="{label}"' in card
+    assert 'data-key="HOME"' in card
+
+
+def test_lg_card_offers_only_the_playback_keys_webos_has() -> None:
+    card = panel._card({"name": "lg-a", "type": "webos"})
+    for key in MEDIA_ROW:
+        offered = f'data-key="{key}"' in card
+        assert offered == (key in panel.webos.BUTTONS), key
