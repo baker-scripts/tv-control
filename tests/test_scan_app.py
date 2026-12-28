@@ -2,8 +2,10 @@
 
 import asyncio
 import base64
+import errno
 import ipaddress
 import json
+import socket
 import sys
 from pathlib import Path
 from typing import Any
@@ -143,6 +145,20 @@ def test_stage_enroll_rejects(
         stage(monkeypatch, tmp_path, **over)
 
 
+class _RefusesUnassigned(socket.socket):
+    def bind(self, address: Any) -> None:
+        if address[0] == "203.0.113.9":
+            raise OSError(errno.EADDRNOTAVAIL, "address not assigned")
+        super().bind(address)
+
+
+@pytest.fixture
+def unassigned_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A host with net.ipv4.ip_nonlocal_bind set accepts any address; the test must not."""
+    monkeypatch.setattr(app.socket, "socket", _RefusesUnassigned)
+
+
+@pytest.mark.usefixtures("unassigned_refused")
 def test_tailnet_ip_assigned(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(app, "TS_IP", "")
     assert app.tailnet_ip_assigned() is False
@@ -155,6 +171,7 @@ def test_tailnet_ip_assigned(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(
     "rc,late,status", [(0, False, 200), (1, False, 503), (0, True, 503)]
 )
+@pytest.mark.usefixtures("unassigned_refused")
 def test_healthz(
     monkeypatch: pytest.MonkeyPatch, rc: int, late: bool, status: int
 ) -> None:
