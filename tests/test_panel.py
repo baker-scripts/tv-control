@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import io
 import json
 import logging
 import re
@@ -12,6 +13,7 @@ from unittest.mock import AsyncMock
 
 import httpx2
 import pytest
+from PIL import Image
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
@@ -1022,3 +1024,29 @@ def test_card_has_exactly_one_home_button(kind: str, admin: bool) -> None:
     homes = re.findall(r'<button[^>]*(?:data-act="home"|data-key="HOME")[^>]*>', card)
     assert homes == ['<button data-act="home">']
     assert "Home key" not in card
+
+
+def _png(url: str) -> tuple[int, int, str]:
+    """Width, height, and colour mode of a served icon."""
+    hdrs = {k.decode(): v.decode() for k, v in headers()}
+    image = Image.open(io.BytesIO(_asgi_get(url, headers=hdrs).content))
+    assert image.format == "PNG"
+    return image.width, image.height, image.mode
+
+
+def test_home_screen_icons_are_opaque_and_sized_as_declared() -> None:
+    touch = re.search(
+        r'<link rel="apple-touch-icon" sizes="180x180" href="([^"]+)">', panel.PAGE
+    )
+    assert touch, "no 180x180 apple-touch-icon link"
+    assert _png(touch[1]) == (180, 180, "RGB")
+    icons = json.loads(panel.MANIFEST)["icons"]
+    assert [(i["sizes"], i["purpose"]) for i in icons] == [
+        ("192x192", "any"),
+        ("512x512", "any"),
+        ("512x512", "maskable"),
+    ]
+    assert len({i["src"] for i in icons}) == 3
+    for icon in icons:
+        width, height, mode = _png(icon["src"])
+        assert (f"{width}x{height}", mode) == (icon["sizes"], "RGB")
