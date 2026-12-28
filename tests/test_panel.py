@@ -1006,7 +1006,6 @@ def test_card_reads_like_a_remote_with_power_last() -> None:
     assert places == sorted(places), list(zip(order, places, strict=True))
     for label in ("Previous", "Rewind", "Play", "Pause", "Fast forward", "Next"):
         assert f'aria-label="{label}"' in card
-    assert 'data-key="HOME"' in card
 
 
 def test_lg_card_offers_only_the_playback_keys_webos_has() -> None:
@@ -1014,3 +1013,12 @@ def test_lg_card_offers_only_the_playback_keys_webos_has() -> None:
     for key in MEDIA_ROW:
         offered = f'data-key="{key}"' in card
         assert offered == (key in panel.webos.BUTTONS), key
+
+
+@pytest.mark.parametrize("kind", ["shield", "firestick", "firetv", "webos"])
+@pytest.mark.parametrize("admin", [True, False])
+def test_card_has_exactly_one_home_button(kind: str, admin: bool) -> None:
+    card = panel._card({"name": "mock-tv", "type": kind}, admin)
+    homes = re.findall(r'<button[^>]*(?:data-act="home"|data-key="HOME")[^>]*>', card)
+    assert homes == ['<button data-act="home">']
+    assert "Home key" not in card

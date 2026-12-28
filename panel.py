@@ -351,7 +351,7 @@ def _card(dev: dict[str, Any], admin: bool = True) -> str:
 <details class="tools"><summary>Apps &amp; tools</summary>
 <details><summary>All apps</summary><label>Search installed apps<input class="app-search" type="search" placeholder="App name or package"></label><div class="app-list"></div><p class="appnote muted"></p><button data-act="refresh">Refresh app list</button></details>
 <details><summary>Sleep timer <span class="timer-detail">15 / 30 / 60 / 90 min</span></summary><div class="timer row">{presets}<button data-act="timer" data-min="0">Cancel timer</button></div></details>
-<button data-key="HOME">Home key</button>{find}{screenshot}{setup}<details><summary>Connection details</summary><pre class="status">Checking…</pre></details><pre class="result" hidden></pre>
+{find}{screenshot}{setup}<details><summary>Connection details</summary><pre class="status">Checking…</pre></details><pre class="result" hidden></pre>
 </details></div></div>
 <div class="row power" role="group" aria-label="Power"><button data-act="power-on">On</button><button data-act="power-off" class="danger">Power off</button></div></section>"""
 
