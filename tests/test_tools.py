@@ -563,7 +563,8 @@ def test_panel_card_has_timer_presets_and_touch_layout() -> None:
     assert 'class="sheet"' in card and "text-count" in card
     for phrase in ("youtube", "@gmail.com", ".com"):
         assert f'data-chip="{phrase}"' in card
-    assert card.count("<svg") == 4 and 'aria-label="Up"' in card
+    # Four D-pad arrows and six playback icons.
+    assert card.count("<svg") == 10 and 'aria-label="Up"' in card
     lg = panel._card({**LG, "ip": "192.0.2.2"})
     assert 'class="sheet"' not in lg
     assert 'class="inputs row"' in lg and 'data-act="findremote"' not in lg
