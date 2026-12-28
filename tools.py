@@ -476,7 +476,7 @@ async def launchable_apps(device: str, body: dict[str, Any]) -> dict[str, Any]:
     except DeviceError:
         return {**body, "apps": []}
     apps = apppolicy.visible(dev, body.get("apps", []), await load_denied_apps())
-    return {**body, "apps": apps}
+    return {**body, "apps": appcache.drop_bridges(apps, apps)}
 
 
 async def do_launch(device: str, app: str) -> dict[str, Any]:
@@ -1306,28 +1306,7 @@ async def do_list_inputs(
     return body
 
 
-async def do_quick_apps(device: str) -> dict[str, Any]:
-    """Quick-launch buttons for installed apps, from the cache only (no device call)."""
-    entry = appcache.get(device, "apps")
-    if entry is None:
-        _refresh_in_background(device)
-        return {"device": device, "apps": [], "refreshing": True}
-    if not appcache.is_fresh(entry):
-        _refresh_in_background(device)
-    denied = await load_denied_apps()
-    apps = appcache.quick_apps(entry["items"], await load_quick_apps(), denied)
-    try:
-        apps = apppolicy.visible(await get_device(device), apps, denied)
-    except DeviceError:
-        apps = []
-    return {
-        "device": device,
-        "apps": apps,
-        "age_s": int(time.time() - entry["fetched_at"]),
-    }
-
-
-DEFAULT_FAVORITE_APPS = (
+DEFAULT_APPS = (
     ("Plex", PLEX_PKG),
     ("YouTube", "com.google.android.youtube.tv"),
     ("SmartTube", adbops.SMARTTUBE_PKG),
@@ -1378,33 +1357,57 @@ def _favorite(
     return None, f"unknown kind {kind!r}; one of app, input, sleep"
 
 
-def _default_favorites(
-    dev: dict[str, Any], installed: set[str]
-) -> list[dict[str, Any]]:
-    apps = [
-        {"kind": "app", "app": pkg, "label": label}
-        for label, pkg in DEFAULT_FAVORITE_APPS
-        if pkg in installed
-    ]
-    sleep = {"kind": "sleep", "minutes": DEFAULT_FAVORITE_SLEEP_MIN}
-    return [*apps, sleep]
+async def do_quick_apps(device: str) -> dict[str, Any]:
+    """The card's one list of app buttons, from the cache only (no device call).
+
+    App entries of devices.yml `favorites` come first, then the installed `quick_apps`, then
+    the built-in defaults (unless `favorites` is set). Each app id is listed once.
+    """
+    entry = appcache.get(device, "apps")
+    if entry is None or not appcache.is_fresh(entry):
+        _refresh_in_background(device)
+    try:
+        dev = await get_device(device)
+    except DeviceError:
+        return {"device": device, "apps": []}
+    denied = await load_denied_apps()
+    known = entry["items"] if entry else []
+    configured = dev.get("favorites")
+    apps: list[dict[str, str]] = []
+    for item in configured if isinstance(configured, list) else []:
+        button, _why = _favorite(dev, item, denied)
+        if button and button["kind"] == "app":
+            apps.append({"label": button["label"], "id": button["app"]})
+    apps += appcache.quick_apps(known, await load_quick_apps(), denied)
+    if configured is None:
+        defaults = [{"label": name, "id": [pkg]} for name, pkg in DEFAULT_APPS]
+        apps += appcache.quick_apps(known, defaults, denied)
+    once: dict[str, dict[str, str]] = {}
+    for app in apps:
+        once.setdefault(app["id"], app)
+    shown = apppolicy.visible(dev, list(once.values()), denied)
+    body: dict[str, Any] = {
+        "device": device,
+        "apps": appcache.drop_bridges(shown, known),
+    }
+    if entry is None:
+        return {**body, "refreshing": True}
+    return {**body, "age_s": int(time.time() - entry["fetched_at"])}
 
 
 async def do_favorites(device: str) -> dict[str, Any]:
-    """One-tap buttons from devices.yml `favorites` (default: Plex, YouTube, SmartTube, 30 min sleep).
+    """One-tap buttons that are not apps: devices.yml `favorites` inputs and timers (default: 30 min sleep).
 
-    The buttons only name an app, input, or timer; the panel presses them through its own
-    open, input, and sleeptimer routes, so every guard on those routes still applies.
+    App entries are listed by do_quick_apps, so no app has a second button. The panel presses
+    these through its own input and sleeptimer routes, so every guard there still applies.
     """
     try:
         dev = await get_device(device)
     except DeviceError as exc:
         return {"device": device, **exc.body()}
     configured = dev.get("favorites")
-    entry = appcache.get(device, "apps")
-    installed = {a["id"] for a in (entry or {}).get("items", [])}
     entries = (
-        _default_favorites(dev, installed)
+        [{"kind": "sleep", "minutes": DEFAULT_FAVORITE_SLEEP_MIN}]
         if configured is None
         else configured
         if isinstance(configured, list)
@@ -1416,7 +1419,8 @@ async def do_favorites(device: str) -> dict[str, Any]:
     for item in entries:
         button, why = _favorite(dev, item, denied)
         if button:
-            buttons.append(button)
+            if button["kind"] != "app":
+                buttons.append(button)
         else:
             skipped.append({"entry": str(item)[:80], "why": str(why)})
     if configured is None:

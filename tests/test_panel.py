@@ -123,7 +123,7 @@ def test_netflix_never_reaches_button_data(monkeypatch: pytest.MonkeyPatch) -> N
         panel.tools, "load_denied_apps", AsyncMock(return_value=["netflix"])
     )
     apps = json.loads(call("apps", method="GET").body)["apps"]
-    assert apps == [{"id": "safe.id", "title": "Plex"}]
+    assert apps == [{"id": "safe.id", "title": "Plex", "icon": None}]
 
 
 def test_active_inventory_has_one_screen_per_device(

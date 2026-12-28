@@ -288,7 +288,8 @@ def test_quick_apps_drop_apps_off_the_allow_list(
 
     monkeypatch.setattr(tools, "load_quick_apps", quick)
     labels = [a["label"] for a in run(tools.do_quick_apps("shield-locked"))["apps"]]
-    assert labels == ["Plex"]
+    # SmartTube comes from the built-in defaults; YouTube is off the allow list.
+    assert labels == ["Plex", "SmartTube"]
 
 
 def _feeder_state(monkeypatch: pytest.MonkeyPatch, focus: str, state: str) -> None:

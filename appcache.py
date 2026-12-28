@@ -128,6 +128,22 @@ def is_fresh(entry: dict[str, Any], now: float | None = None) -> bool:
     return bool((time.time() if now is None else now) - entry["fetched_at"] < ttl)
 
 
+# The bridge installs under YouTube's package id and only opens SmartTube.
+SMARTTUBE_BRIDGE = "smarttube bridge"
+
+
+def drop_bridges(
+    apps: list[dict[str, Any]], known: list[dict[str, str]]
+) -> list[dict[str, Any]]:
+    """apps without a SmartTube bridge, when SmartTube itself is one of them."""
+    if not any(str(a["id"]).startswith("org.smarttube.") for a in apps):
+        return apps
+    bridges = {
+        k["id"] for k in known if SMARTTUBE_BRIDGE in str(k.get("title", "")).lower()
+    }
+    return [a for a in apps if a["id"] not in bridges]
+
+
 def quick_apps(
     apps: list[dict[str, str]], wanted: list[dict[str, Any]], denied: list[str]
 ) -> list[dict[str, str]]:
