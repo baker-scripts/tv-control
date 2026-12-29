@@ -35,6 +35,7 @@ DEVICES = [
         "type": "shield",
         "site": "home",
         "ip": "192.0.2.1",
+        "tailnet_ip": "203.0.113.1",
         "capabilities": ["find_remote", "power", "sleep_timer", "inputs"],
     },
     {

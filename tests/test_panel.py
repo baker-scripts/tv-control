@@ -630,6 +630,48 @@ def test_page_has_build_footer_slot_and_status_paths() -> None:
     assert "control_path" in panel.JS
 
 
+def _page(groups: str) -> str:
+    request = Request({"type": "http", "headers": headers(groups)})
+    return bytes(asyncio.run(panel.index(request)).body).decode()
+
+
+ADDRESSED = {
+    "name": "mock-tv",
+    "type": "firetv",
+    "site": "home",
+    "ip": "192.0.2.20",
+    "tailnet_ip": "203.0.113.20",
+}
+
+
+def test_admin_card_shows_device_id_and_addresses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(panel, "load_devices", AsyncMock(return_value=[ADDRESSED]))
+    line = "ID mock-tv · IP 192.0.2.20 · Tailscale IP 203.0.113.20</p>"
+    assert _page("tv-admin").count(line) == 1
+
+
+def test_site_member_page_has_no_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(panel, "load_devices", AsyncMock(return_value=[ADDRESSED]))
+    page = _page("tv-site-home")
+    assert 'data-dev="mock-tv"' in page
+    for absent in ("192.0.2.20", "203.0.113.20", "ID mock-tv", "device-ids"):
+        assert absent not in page
+
+
+def test_admin_card_without_address_shows_only_the_id() -> None:
+    card = panel._card({"name": "mock-tv", "type": "firetv", "ip": None}, True)
+    assert '<p class="device-ids muted">ID mock-tv</p>' in card
+
+
+def test_admin_card_escapes_id_and_addresses() -> None:
+    dev = {"name": "<i>a", "type": "firetv", "ip": "<b>x", "tailnet_ip": '"<u>y'}
+    card = panel._card(dev, True)
+    assert "ID &lt;i&gt;a · IP &lt;b&gt;x · Tailscale IP &quot;&lt;u&gt;y</p>" in card
+    assert not any(raw in card for raw in ("<i>", "<b>", "<u>"))
+
+
 def test_control_path_adb_shield_and_webos(monkeypatch: pytest.MonkeyPatch) -> None:
     import tools
 
