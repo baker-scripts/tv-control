@@ -332,9 +332,15 @@ def _card(dev: dict[str, Any], admin: bool = True) -> str:
         if dev.get("tv_control") == "best-effort"
         else ""
     )
+    ids = " · ".join(
+        f"{label} {html.escape(str(dev[key]))}"
+        for label, key in (("ID", "name"), ("IP", "ip"), ("Tailscale IP", "tailnet_ip"))
+        if dev.get(key)
+    )
+    ids = f'<p class="device-ids muted">{ids}</p>' if admin else ""
     msg_id = "msg-" + re.sub(r"[^a-z0-9]", "-", dev["name"].lower())
     return f"""<section class="device" data-dev="{name}" data-type="{html.escape(dev.get("type", ""))}" data-state="loading" aria-busy="true" hidden>
-<div class="device-heading"><div><h1>{name}</h1><p class="connection">Checking connection…</p><p class="paths muted"></p>{badge}</div><div class="device-meta"><span class="state-chip" role="status" hidden></span><span class="device-type">{html.escape(dev.get("type", ""))}</span></div></div>
+<div class="device-heading"><div><h1>{name}</h1>{ids}<p class="connection">Checking connection…</p><p class="paths muted"></p>{badge}</div><div class="device-meta"><span class="state-chip" role="status" hidden></span><span class="device-type">{html.escape(dev.get("type", ""))}</span></div></div>
 <p class="reach-alert" role="alert" hidden>Can't reach this TV</p><p class="ip-alert" role="alert" hidden></p>
 <p class="offline-note" hidden></p>
 <div class="now" aria-live="polite"><p class="now-label">On now</p><p class="foreground">Looking for the current app…</p><p class="timer-status">Sleep timer · <span class="countdown" role="timer">Off</span></p></div>
