@@ -543,16 +543,16 @@ class Dropped(DeviceError):
 
 
 async def _refuse_wake_while_paired_in_use(dev: dict[str, Any]) -> None:
-    """Raise Dropped when a message would wake a TV whose paired box may be in use."""
-    feeder = await _busy_feeder(dev["name"])
-    if feeder is None:
+    """Raise Dropped when a message would wake a device whose paired box or TV may be in use."""
+    other = await _busy_feeder(dev["name"]) or await _watched_tv(dev)
+    if other is None:
         return
     if (await adbops.current_screen(dev, focus=False)).get("awake") is not True:
         raise Dropped(
             "paired_in_use",
-            f"the TV is asleep and {feeder} on this TV may be in use",
-            cause=f"{feeder} feeds this TV (paired_tv) and is in use or cannot be read.",
-            next_step="Nothing was shown and the TV was not woken. Try again later.",
+            f"the device is asleep and {other}, paired with it, may be in use",
+            cause=f"{other} is paired with this device (paired_tv) and is in use or cannot be read.",
+            next_step="Nothing was shown and nothing was woken. Try again later.",
         )
 
 
@@ -1831,6 +1831,65 @@ async def _busy_feeder(tv: str) -> str | None:
     return None
 
 
+# LG screens that show nobody's content.
+WEBOS_IDLE_APPS = frozenset({"com.webos.app.home", "com.webos.app.screensaver"})
+
+
+def _other_input(names: object) -> bool:
+    """True unless an HDMI input carries the Shield's CEC name, as both paired TVs report it."""
+    return "shield" not in str(names).casefold()
+
+
+async def _tv_shows_other(tv: dict[str, Any]) -> bool:
+    """True when tv is on and shows neither a Shield input nor an idle screen.
+
+    Off or unreachable is False. Raises DeviceError when an on TV cannot be read.
+    """
+    if tv["type"] != "webos":
+        return await _fire_tv_shows_other(tv)
+    screen = await webos.shown(tv)
+    if screen is None:
+        return False
+    app, found = screen
+    for hdmi in found:
+        if hdmi["appId"] == app:
+            return _other_input(hdmi["names"])
+    return app not in WEBOS_IDLE_APPS
+
+
+async def _fire_tv_shows_other(tv: dict[str, Any]) -> bool:
+    """_tv_shows_other for a Fire TV. Bounded as a whole: one ADB call alone may take 20 s."""
+    reached = False
+    try:
+        async with asyncio.timeout(webos.PLAY_STATE_TIMEOUT_S):
+            serial, state = await adbops.adb_ready(tv)
+            if state != "device":
+                return state != "offline"
+            reached = True
+            power = await adbops.read(serial, "dumpsys power | grep mWakefulness=")
+            if adbops.is_awake(power) is False:
+                return False
+            focus = await adbops.read(serial, "dumpsys window | grep mCurrentFocus")
+            if f" {adbops.PASSTHROUGH_PKG}/" in focus:
+                return _other_input((await adbops.hdmi_input(serial))["hdmi_device"])
+            return await _adb_busy(tv)
+    except (TimeoutError, DeviceError) as exc:
+        if not reached:
+            return False
+        raise DeviceError(f"Fire TV unreadable: {type(exc).__name__}") from None
+
+
+async def _watched_tv(dev: dict[str, Any]) -> str | None:
+    """dev's paired_tv when someone may be watching something else on it. Unknown counts."""
+    name = dev.get("paired_tv")
+    if not name:
+        return None
+    try:
+        return str(name) if await _tv_shows_other(await get_device(name)) else None
+    except DeviceError:
+        return str(name)
+
+
 IN_USE_NEXT_STEP = (
     "Do not test here. Pass force=true only when the operator asks for this command."
 )
@@ -1842,7 +1901,8 @@ async def in_use_refusal(
     """Stop an agent's command when someone may be watching. Unknown counts as in use.
 
     paired=True (input switches, launches, power, and keys) also refuses while a device whose
-    paired_tv is this TV is in use. The web panel never calls this: a person is not refused.
+    paired_tv is this TV is in use, or while this box's own paired_tv shows something else.
+    The web panel never calls this: a person is not refused.
     """
     if force:
         return None
@@ -1869,6 +1929,14 @@ async def in_use_refusal(
             "device": device,
             "error": f"in_use: {feeder} on this TV may be in use",
             "cause": f"{feeder} feeds this TV (paired_tv) and is in use or cannot be read.",
+            "next_step": IN_USE_NEXT_STEP,
+        }
+    tv = await _watched_tv(dev) if paired else None
+    if tv:
+        return {
+            "device": device,
+            "error": f"in_use: someone may be watching {tv}",
+            "cause": f"{tv} (paired_tv) is on another input or app, or cannot be read.",
             "next_step": IN_USE_NEXT_STEP,
         }
     return None
@@ -2403,7 +2471,7 @@ async def toast(
     sender=<messages.assistant.sender> needs household=<the TV's household> and either requested=true (the household asked)
     or kind in media_ready, reply_waiting (operator_push is the operator's). requested=false needs a kind
     (an operator message defaults to operator_push) and is dropped, returned shown=false, when the TV is
-    asleep or inside quiet hours (10 pm to 7 am, device clock). requested=true wakes a sleeping TV, except while a box paired with it (paired_tv) is in use (dropped: paired_in_use).
+    asleep or inside quiet hours (10 pm to 7 am, device clock). requested=true wakes a sleeping TV, except while a box paired with it (paired_tv) is in use, or the TV paired with it shows another input or app (dropped: paired_in_use).
     image: an http(s) poster URL or mdi:<name> (TvOverlay image field). sender is declared, not
     authenticated: the MCP bearer token is the trust boundary. force is accepted and ignored (no in-use check).
     Android replies shown=true only after HTTP 200 and a visible TvOverlay window; otherwise an error

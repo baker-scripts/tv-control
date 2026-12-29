@@ -12,6 +12,7 @@ from typing import Any, cast
 
 import aiohttp
 from aiowebostv import WebOsClient, WebOsTvConnectionError
+from aiowebostv.exceptions import WebOsTvCommandError, WebOsTvRegistrationError
 
 import inputs
 from inventory import DeviceError, load_sites, run
@@ -144,6 +145,35 @@ async def play_states(dev: dict[str, Any]) -> list[str]:
             f"webOS play state unreadable: {type(exc).__name__}"
         ) from None
     return [str(entry.get("playState", "")) for entry in info]
+
+
+async def shown(dev: dict[str, Any]) -> tuple[str, list[dict[str, Any]]] | None:
+    """(front app id, inputs) of a TV that is on; None when it is off or cannot be reached.
+
+    One bounded attempt, like play_states. Raises DeviceError when an on TV cannot be read.
+    """
+    key = read_keys().get(dev["name"])
+    if not key:
+        raise DeviceError("pairing pending: call webos_pair and press Allow on the TV")
+    connected = False
+    try:
+        async with asyncio.timeout(PLAY_STATE_TIMEOUT_S):
+            async with client(dev, key, PLAY_STATE_TIMEOUT_S) as tv:
+                connected = True
+                if not tv.tv_state.is_on:
+                    return None
+                found = inputs.from_webos(
+                    cast(list[dict[str, Any]], await tv.get_inputs() or [])
+                )
+                return str(tv.tv_state.current_app_id), found
+    except Exception as exc:  # noqa: BLE001 - aiowebostv raises aiohttp, pairing, and command errors
+        # A TV that rejects registration or a request answered, so it is on.
+        answered = isinstance(exc, WebOsTvRegistrationError) or isinstance(
+            exc.__cause__, WebOsTvCommandError
+        )
+        if not connected and not answered and isinstance(exc, RETRYABLE):
+            return None
+        raise DeviceError(f"webOS screen unreadable: {type(exc).__name__}") from None
 
 
 async def status(dev: dict[str, Any]) -> dict[str, Any]:

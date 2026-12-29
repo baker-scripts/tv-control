@@ -104,6 +104,12 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> list[tuple[str, 
     monkeypatch.setattr(tools, "load_denied_apps", denied)
     monkeypatch.setattr(tools, "device_busy", idle)
 
+    async def tv_off(dev: dict[str, Any]) -> None:
+        return None
+
+    # The box's paired TV is off; tests/test_paired_tv.py covers what it shows when on.
+    monkeypatch.setattr(webos, "shown", tv_off)
+
     async def no_apps(dev: dict[str, Any]) -> list[dict[str, str]]:
         return []
 
