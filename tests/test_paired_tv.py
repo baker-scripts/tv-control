@@ -377,3 +377,34 @@ def test_a_message_to_an_awake_shield_reads_no_tv(
     idle_boxes["box"] = AWAKE
     run(tools._refuse_wake_while_paired_in_use(BOX))
     assert calls == []
+
+
+def test_an_off_read_of_an_awake_shield_starts_no_grace(
+    monkeypatch: pytest.MonkeyPatch, idle_boxes: dict[str, str]
+) -> None:
+    idle_boxes["box"] = AWAKE
+    lg(monkeypatch, is_on=False)
+    assert not watched()
+    lg(monkeypatch, app="")
+    assert watched()
+
+
+@pytest.mark.parametrize("when", ["off read", "boot read"])
+def test_a_shield_that_drops_off_adb_is_in_use(
+    monkeypatch: pytest.MonkeyPatch, idle_boxes: dict[str, str], when: str
+) -> None:
+    async def gone(dev: dict[str, Any]) -> str:
+        raise DeviceError("adb state is 'offline', not device")
+
+    async def idle(dev: dict[str, Any]) -> bool:
+        return False  # the in-use check read the box just before it dropped
+
+    monkeypatch.setattr(tools, "device_busy", idle)
+    if when == "boot read":
+        woken_from_off(monkeypatch, idle_boxes)
+        lg(monkeypatch, app="")
+    else:
+        lg(monkeypatch, is_on=False)
+    monkeypatch.setattr(adbops, "require_device", gone)
+    assert refused()
+    assert tools._tv_off.keys() == ({"box-a"} if when == "boot read" else set())

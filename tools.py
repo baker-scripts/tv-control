@@ -1721,12 +1721,22 @@ TV_BOOT_GRACE_S = 60.0
 _tv_off: dict[str, float] = {}  # box -> when a check last read its paired TV off
 
 
+async def _box_awake(dev: dict[str, Any]) -> bool | None:
+    """None when the box cannot be read."""
+    try:
+        async with asyncio.timeout(webos.PLAY_STATE_TIMEOUT_S):
+            serial = await adbops.require_device(dev)
+            power = await adbops.read(serial, "dumpsys power | grep mWakefulness=")
+    except TimeoutError, DeviceError:
+        return None
+    return adbops.is_awake(power)
+
+
 async def _tv_may_be_booting(dev: dict[str, Any]) -> bool:
     """True when the TV was just read off and the box has since woken, so our wake turned it on."""
     if time.monotonic() - _tv_off.get(dev["name"], float("-inf")) >= TV_BOOT_GRACE_S:
         return False
-    screen = await adbops.current_screen(dev, focus=False)
-    return screen.get("awake") is True
+    return await _box_awake(dev) is True
 
 
 def _opened_recently(device: str, focus: str) -> bool:
@@ -1908,7 +1918,10 @@ async def _watched_tv(dev: dict[str, Any]) -> str | None:
     try:
         other = await _tv_shows_other(await get_device(name))
         if other is None:
-            _tv_off[dev["name"]] = time.monotonic()
+            awake = await _box_awake(dev)
+            if awake is False:  # only then can a wake of ours turn the TV on
+                _tv_off[dev["name"]] = time.monotonic()
+            other = awake is None
         else:
             _tv_off.pop(dev["name"], None)  # read while on: the grace is over
     except DeviceError:
