@@ -544,10 +544,13 @@ class Dropped(DeviceError):
 
 async def _refuse_wake_while_paired_in_use(dev: dict[str, Any]) -> None:
     """Raise Dropped when a message would wake a device whose paired box or TV may be in use."""
-    other = await _busy_feeder(dev["name"]) or await _watched_tv(dev)
-    if other is None:
+    feeder = await _busy_feeder(dev["name"])
+    if feeder is None and not dev.get("paired_tv"):
         return
-    if (await adbops.current_screen(dev, focus=False)).get("awake") is not True:
+    if (await adbops.current_screen(dev, focus=False)).get("awake") is True:
+        return
+    other = feeder or await _watched_tv(dev)
+    if other:
         raise Dropped(
             "paired_in_use",
             f"the device is asleep and {other}, paired with it, may be in use",
@@ -1710,6 +1713,20 @@ def note_opened(device: str, pkg: str) -> None:
 def forget_opened(device: str) -> None:
     """A person at the panel has the device now, so no agent grace may cover what they opened."""
     _opened.pop(device, None)
+    _tv_off.pop(device, None)
+
+
+# A TV our wake turned on cannot be read while it boots.
+TV_BOOT_GRACE_S = 60.0
+_tv_off: dict[str, float] = {}  # box -> when a check last read its paired TV off
+
+
+async def _tv_may_be_booting(dev: dict[str, Any]) -> bool:
+    """True when the TV was just read off and the box has since woken, so our wake turned it on."""
+    if time.monotonic() - _tv_off.get(dev["name"], float("-inf")) >= TV_BOOT_GRACE_S:
+        return False
+    screen = await adbops.current_screen(dev, focus=False)
+    return screen.get("awake") is True
 
 
 def _opened_recently(device: str, focus: str) -> bool:
@@ -1840,42 +1857,46 @@ def _other_input(names: object) -> bool:
     return "shield" not in str(names).casefold()
 
 
-async def _tv_shows_other(tv: dict[str, Any]) -> bool:
+async def _tv_shows_other(tv: dict[str, Any]) -> bool | None:
     """True when tv is on and shows neither a Shield input nor an idle screen.
 
-    Off or unreachable is False. Raises DeviceError when an on TV cannot be read.
+    None when it is off or unreachable. Raises DeviceError when an on TV cannot be read.
     """
     if tv["type"] != "webos":
         return await _fire_tv_shows_other(tv)
     screen = await webos.shown(tv)
     if screen is None:
-        return False
+        return None
     app, found = screen
+    if not app:
+        raise DeviceError("webOS front app unknown")
     for hdmi in found:
         if hdmi["appId"] == app:
             return _other_input(hdmi["names"])
     return app not in WEBOS_IDLE_APPS
 
 
-async def _fire_tv_shows_other(tv: dict[str, Any]) -> bool:
+async def _fire_tv_shows_other(tv: dict[str, Any]) -> bool | None:
     """_tv_shows_other for a Fire TV. Bounded as a whole: one ADB call alone may take 20 s."""
     reached = False
     try:
         async with asyncio.timeout(webos.PLAY_STATE_TIMEOUT_S):
             serial, state = await adbops.adb_ready(tv)
-            if state != "device":
-                return state != "offline"
+            if state == "offline":
+                return None
             reached = True
+            if state != "device":
+                raise DeviceError(f"adb state is {state!r}")
             power = await adbops.read(serial, "dumpsys power | grep mWakefulness=")
             if adbops.is_awake(power) is False:
-                return False
+                return None
             focus = await adbops.read(serial, "dumpsys window | grep mCurrentFocus")
             if f" {adbops.PASSTHROUGH_PKG}/" in focus:
                 return _other_input((await adbops.hdmi_input(serial))["hdmi_device"])
             return await _adb_busy(tv)
     except (TimeoutError, DeviceError) as exc:
         if not reached:
-            return False
+            return None
         raise DeviceError(f"Fire TV unreadable: {type(exc).__name__}") from None
 
 
@@ -1885,9 +1906,14 @@ async def _watched_tv(dev: dict[str, Any]) -> str | None:
     if not name:
         return None
     try:
-        return str(name) if await _tv_shows_other(await get_device(name)) else None
+        other = await _tv_shows_other(await get_device(name))
+        if other is None:
+            _tv_off[dev["name"]] = time.monotonic()
+        else:
+            _tv_off.pop(dev["name"], None)  # read while on: the grace is over
     except DeviceError:
-        return str(name)
+        other = not await _tv_may_be_booting(dev)
+    return str(name) if other else None
 
 
 IN_USE_NEXT_STEP = (
@@ -1900,7 +1926,7 @@ async def in_use_refusal(
 ) -> dict[str, Any] | None:
     """Stop an agent's command when someone may be watching. Unknown counts as in use.
 
-    paired=True (input switches, launches, power, and keys) also refuses while a device whose
+    paired=True (input switches, launches, power, keys, and find_remote) also refuses while a device whose
     paired_tv is this TV is in use, or while this box's own paired_tv shows something else.
     The web panel never calls this: a person is not refused.
     """
@@ -2382,7 +2408,7 @@ async def power(device: str, state: str, force: bool = False) -> dict[str, Any]:
 @mcp.tool()
 async def find_remote(device: str, force: bool = False) -> dict[str, Any]:
     """Make an NVIDIA Shield remote buzz (Remote Locator). Needs the find_remote capability in devices.yml."""
-    return await gated(device, force, lambda: do_find_remote(device))
+    return await gated(device, force, lambda: do_find_remote(device), paired=True)
 
 
 @mcp.tool()
