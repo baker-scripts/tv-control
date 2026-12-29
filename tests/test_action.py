@@ -110,6 +110,11 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> list[tuple[str, 
     # The box's paired TV is off; tests/test_paired_tv.py covers what it shows when on.
     monkeypatch.setattr(webos, "shown", tv_off)
 
+    async def asleep(dev: dict[str, Any]) -> bool:
+        return False
+
+    monkeypatch.setattr(tools, "_box_awake", asleep)
+
     async def no_apps(dev: dict[str, Any]) -> list[dict[str, str]]:
         return []
 
