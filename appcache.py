@@ -48,7 +48,35 @@ FALLBACK_LABELS = {
     "plex": "Plex",
     "hulu": "Hulu",
     "spotify-beehive": "Spotify",
+    "tv.pluto.android": "Pluto TV",
+    "tv.twitch.android.app": "Twitch",
+    "com.amazon.cloud9": "Silk Browser",
+    "com.amazon.firetv.youtube": "YouTube",
+    "com.amazon.shoptv.firetv.client": "Amazon Shopping",
+    "com.amazon.spiderpork": "Amazon Luna",
+    "com.amazon.tahoe": "Amazon Kids",
+    "com.esaba.downloader": "Downloader",
+    "com.mixplorer": "MiXplorer",
+    "com.peacock.peacockfiretv": "Peacock",
 }
+
+# Launchable, but nobody opens them from a remote: system screens and background helpers.
+# The panel's full app list leaves them out.
+SYSTEM_ENTRIES = frozenset(
+    {
+        "com.amazon.firetv.troubleshooting",
+        "com.amazon.ftv.profilepicker",
+        "com.amazon.ftv.screensaver",
+        "com.amazon.ssm",  # System Status Monitor
+        "com.amazon.tv.earlyaccess",
+        "com.amazon.tv.ftvambient",
+        "com.amazon.tv.launcher",
+        "com.android.documentsui",
+        "com.nvidia.remotelocator",  # the panel has its own Find remote button
+        "com.tabdeveloper.tvoverlay",  # draws the on-screen messages
+        "news.androidtv.launchonboot",
+    }
+)
 
 
 def app_title(app_id: str, title: str | None = None) -> str:

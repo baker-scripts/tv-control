@@ -156,3 +156,76 @@ def test_the_panel_routes_attach_icons() -> None:
     body = panel._with_icons(run(tools.do_quick_apps("shield-a")))
     assert all(a["icon"] for a in body["apps"])
     assert json.dumps(body)
+
+
+LG_TUBE, LG_YTTV = "youtube.leanback.v4", "youtube.leanback.ytv.v1"
+
+
+def test_the_lg_gets_a_youtube_button_with_its_icon() -> None:
+    DEVICES["shield-a"] = {**DEV, "type": "webos"}
+    install({LG_TUBE: "YouTube", LG_YTTV: "YouTube TV", "hulu": "Hulu"})
+    quick = run(tools.do_quick_apps("shield-a"))["apps"]
+    assert [a["label"] for a in quick if a["id"] == LG_TUBE] == ["YouTube"]
+    assert len([a["id"] for a in quick]) == len({a["id"] for a in quick})
+    assert panel._with_icons({"apps": [{"id": LG_TUBE}]})["apps"][0]["icon"]
+
+
+def test_the_lg_youtube_button_needs_the_app_installed() -> None:
+    DEVICES["shield-a"] = {**DEV, "type": "webos"}
+    install({LG_YTTV: "YouTube TV"})
+    assert LG_TUBE not in buttons()
+
+
+def full_list(apps: dict[str, str]) -> dict[str, str]:
+    named = appcache.friendly_apps([{"id": i, "title": t} for i, t in apps.items()])
+    body = run(tools.launchable_apps("shield-a", {"apps": named}))
+    return {a["id"]: a["title"] for a in body["apps"]}
+
+
+@pytest.mark.parametrize(
+    ("pkg", "name"),
+    [
+        ("tv.pluto.android", "Pluto TV"),
+        ("tv.twitch.android.app", "Twitch"),
+        ("com.amazon.cloud9", "Silk Browser"),
+        ("com.amazon.firetv.youtube", "YouTube"),
+        ("com.amazon.shoptv.firetv.client", "Amazon Shopping"),
+        ("com.amazon.spiderpork", "Amazon Luna"),
+        ("com.amazon.tahoe", "Amazon Kids"),
+        ("com.esaba.downloader", "Downloader"),
+        ("com.mixplorer", "MiXplorer"),
+        ("com.peacock.peacockfiretv", "Peacock"),
+    ],
+)
+def test_an_app_with_no_readable_label_shows_its_plain_name(
+    pkg: str, name: str
+) -> None:
+    assert full_list({pkg: pkg}) == {pkg: name}
+
+
+@pytest.mark.parametrize(
+    "pkg",
+    [
+        "com.amazon.firetv.troubleshooting",
+        "com.amazon.ftv.profilepicker",
+        "com.amazon.ftv.screensaver",
+        "com.amazon.ssm",
+        "com.amazon.tv.earlyaccess",
+        "com.amazon.tv.ftvambient",
+        "com.amazon.tv.launcher",
+        "com.android.documentsui",
+        "com.nvidia.remotelocator",
+        "com.tabdeveloper.tvoverlay",
+        "news.androidtv.launchonboot",
+    ],
+)
+def test_system_entries_are_left_out_of_the_full_list(pkg: str) -> None:
+    # Hidden by id, so a readable label does not bring the entry back.
+    assert full_list({pkg: pkg, PLEX: "Plex"}) == {PLEX: "Plex"}
+    assert full_list({pkg: "Some label", PLEX: "Plex"}) == {PLEX: "Plex"}
+
+
+def test_an_unknown_app_still_shows_under_its_package_id() -> None:
+    assert full_list({"com.example.new": "com.example.new"}) == {
+        "com.example.new": "com.example.new"
+    }

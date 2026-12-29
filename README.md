@@ -92,7 +92,7 @@ See [`devices.example.yml`](devices.example.yml). Keep the real file outside thi
 | `devices[].allowed_apps` | Optional list of package (or webOS app) ids. When present, automation opens only these ids on the device; an empty list opens nothing. Absent keeps every installed app. |
 | `devices[].app_aliases` | Optional spoken name to id (or list of ids) for this device; overrides the top-level `app_aliases`. |
 | `denied_apps` | Substrings of package names or titles that are never launched. |
-| `quick_apps` | Quick-launch buttons: `label`, `id` list, optional `title` list. A YouTube button that only opens SmartTube ("ATV SmartTube Bridge") is left out. Icons are in `static/apps/<package id>.png`; an app with none gets a letter tile. |
+| `quick_apps` | Quick-launch buttons: `label`, `id` list, optional `title` list. A YouTube button that only opens SmartTube ("ATV SmartTube Bridge") is left out. Icons are in `static/apps/<package id>.png`; an app with none gets a letter tile. System entries (`SYSTEM_ENTRIES` in `appcache.py`) are left out of the full app list. |
 | `app_aliases` | Optional spoken name to id (or list of ids; the first one installed wins). |
 | `messages` | On-screen message policy; required for `toast`, `narrate`, and `narrate=true`. See below. |
 | `sites.<site>.cidr` | Private LAN that the scan probes. |

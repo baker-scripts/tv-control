@@ -470,12 +470,16 @@ async def check_app(dev: dict[str, Any], app: str) -> str:
 
 
 async def launchable_apps(device: str, body: dict[str, Any]) -> dict[str, Any]:
-    """body with its apps list cut to what the app policy lets automation open on the device."""
+    """body with its apps list cut to what the app policy lets automation open, less system entries."""
     try:
         dev = await get_device(device)
     except DeviceError:
         return {**body, "apps": []}
-    apps = apppolicy.visible(dev, body.get("apps", []), await load_denied_apps())
+    apps = [
+        a
+        for a in apppolicy.visible(dev, body.get("apps", []), await load_denied_apps())
+        if a["id"] not in appcache.SYSTEM_ENTRIES
+    ]
     return {**body, "apps": appcache.drop_bridges(apps, apps)}
 
 
@@ -1306,10 +1310,11 @@ async def do_list_inputs(
     return body
 
 
+# Label, then its app id on each platform: the Android package, and the webOS id where it differs.
 DEFAULT_APPS = (
-    ("Plex", PLEX_PKG),
-    ("YouTube", "com.google.android.youtube.tv"),
-    ("SmartTube", adbops.SMARTTUBE_PKG),
+    ("Plex", [PLEX_PKG]),
+    ("YouTube", ["com.google.android.youtube.tv", "youtube.leanback.v4"]),
+    ("SmartTube", [adbops.SMARTTUBE_PKG]),
 )
 DEFAULT_FAVORITE_SLEEP_MIN = 30
 NETFLIX_RE = re.compile(r"netflix", re.IGNORECASE)
@@ -1380,7 +1385,7 @@ async def do_quick_apps(device: str) -> dict[str, Any]:
             apps.append({"label": button["label"], "id": button["app"]})
     apps += appcache.quick_apps(known, await load_quick_apps(), denied)
     if configured is None:
-        defaults = [{"label": name, "id": [pkg]} for name, pkg in DEFAULT_APPS]
+        defaults = [{"label": name, "id": ids} for name, ids in DEFAULT_APPS]
         apps += appcache.quick_apps(known, defaults, denied)
     once: dict[str, dict[str, str]] = {}
     for app in apps:
