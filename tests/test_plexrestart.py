@@ -31,7 +31,7 @@ def _env(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_non_admin_is_denied_and_nothing_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     run = AsyncMock(return_value={"restarted": True})
     monkeypatch.setattr(panel.plexrestart, "restart", run)
-    for groups in ("tv-site-home", "tv-site-home|tv-site-rpm", "", "tv-admins"):
+    for groups in ("tv-site-home", "tv-site-home|tv-site-cabin", "", "tv-admins"):
         resp = call(
             "restartplex",
             {"confirm": "plex"},
