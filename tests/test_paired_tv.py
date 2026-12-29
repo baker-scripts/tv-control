@@ -55,6 +55,7 @@ def idle_boxes(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
         "media": "have 0 sessions",
         "hdmi": "SHIELD",
         "state": "device",
+        "box": "mWakefulness=Asleep",
     }
 
     async def get(name: str) -> dict[str, Any]:
@@ -68,7 +69,7 @@ def idle_boxes(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
 
     async def read(serial: str, command: str) -> str:
         if serial != "fire-a":
-            return "mWakefulness=Asleep"
+            return reads["box"]
         if "mWakefulness" in command:
             return reads["power"]
         if "media_session" in command:
@@ -80,6 +81,7 @@ def idle_boxes(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
             )
         return reads["focus"]
 
+    monkeypatch.setattr(tools, "_tv_off", {}, raising=False)
     monkeypatch.setattr(tools, "get_device", get)
     monkeypatch.setattr(tools, "load_devices", load)
     monkeypatch.setattr(adbops, "adb_ready", ready)
@@ -136,7 +138,6 @@ def refused(device: str = "box-a") -> bool:
     "off",
     [
         {"connect": WebOsTvConnectionError("no route")},
-        {"connect": TimeoutError()},
         {"is_on": False, "app": "com.webos.app.hdmi4"},
     ],
 )
@@ -170,6 +171,7 @@ def test_tv_showing_something_else_is_in_use(
     [
         {"read": WebOsTvConnectionError("dropped")},
         {"connect": WebOsTvPairError("rejected")},
+        {"connect": TimeoutError()},
     ],
 )
 def test_an_on_tv_that_cannot_be_read_is_in_use(
@@ -289,3 +291,89 @@ def test_the_dropped_message_names_the_watched_tv(
     lg(monkeypatch, app="com.webos.app.hdmi4")
     with pytest.raises(DeviceError, match="device is asleep and lg-a, paired with it"):
         run(tools._refuse_wake_while_paired_in_use(BOX))
+
+
+AWAKE = "mWakefulness=Awake"
+BOOTING: list[dict[str, Any]] = [
+    {"connect": WebOsTvRegistrationError("booting")},
+    {"connect": TimeoutError()},
+    {"app": ""},
+]
+
+
+def watched(dev: dict[str, Any] = BOX) -> bool:
+    return run(tools._watched_tv(dev)) is not None
+
+
+def woken_from_off(monkeypatch: pytest.MonkeyPatch, reads: dict[str, str]) -> None:
+    """A check reads the LG off, then the box is woken."""
+    lg(monkeypatch, is_on=False)
+    assert not watched()
+    reads["box"] = AWAKE
+
+
+@pytest.mark.parametrize("state", BOOTING)
+def test_the_tv_our_wake_turned_on_may_boot(
+    monkeypatch: pytest.MonkeyPatch,
+    idle_boxes: dict[str, str],
+    state: dict[str, Any],
+) -> None:
+    woken_from_off(monkeypatch, idle_boxes)
+    lg(monkeypatch, **state)
+    assert not watched()
+
+
+def test_another_input_refuses_inside_the_grace_and_ends_it(
+    monkeypatch: pytest.MonkeyPatch, idle_boxes: dict[str, str]
+) -> None:
+    woken_from_off(monkeypatch, idle_boxes)
+    lg(monkeypatch, app="com.webos.app.hdmi4")
+    assert watched()
+    lg(monkeypatch, app="")
+    assert watched()
+
+
+@pytest.mark.parametrize("spoil", ["asleep", "late", "person"])
+def test_no_grace_without_a_recent_wake(
+    monkeypatch: pytest.MonkeyPatch, idle_boxes: dict[str, str], spoil: str
+) -> None:
+    woken_from_off(monkeypatch, idle_boxes)
+    if spoil == "asleep":
+        idle_boxes["box"] = "mWakefulness=Asleep"
+    elif spoil == "late":
+        monkeypatch.setattr(tools, "TV_BOOT_GRACE_S", 0.0)
+    else:
+        tools.forget_opened("box-a")
+    lg(monkeypatch, app="")
+    assert watched()
+
+
+def test_a_fire_tv_may_boot_after_our_wake(idle_boxes: dict[str, str]) -> None:
+    idle_boxes["power"] = "mWakefulness=Asleep"
+    assert not watched(FIRE_BOX)
+    idle_boxes.update(box=AWAKE, state="authorizing")
+    assert not watched(FIRE_BOX)
+
+
+@pytest.mark.parametrize(("device", "refuses"), [("box-a", True), ("box-b", False)])
+def test_find_remote_checks_the_tv_it_would_wake(
+    monkeypatch: pytest.MonkeyPatch, device: str, refuses: bool
+) -> None:
+    calls = lg(monkeypatch, app="com.webos.app.hdmi4")
+
+    async def buzz(name: str) -> dict[str, Any]:
+        return {"launched": name}
+
+    monkeypatch.setattr(tools, "do_find_remote", buzz)
+    body = run(tools.find_remote(device))
+    assert ("error" in body) is refuses
+    assert calls == (["connect"] if refuses else [])
+
+
+def test_a_message_to_an_awake_shield_reads_no_tv(
+    monkeypatch: pytest.MonkeyPatch, idle_boxes: dict[str, str]
+) -> None:
+    calls = lg(monkeypatch, app="com.webos.app.hdmi4")
+    idle_boxes["box"] = AWAKE
+    run(tools._refuse_wake_while_paired_in_use(BOX))
+    assert calls == []

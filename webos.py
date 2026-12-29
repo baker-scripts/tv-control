@@ -165,12 +165,13 @@ async def shown(dev: dict[str, Any]) -> tuple[str, list[dict[str, Any]]] | None:
                 found = inputs.from_webos(
                     cast(list[dict[str, Any]], await tv.get_inputs() or [])
                 )
-                return str(tv.tv_state.current_app_id), found
+                return str(tv.tv_state.current_app_id or ""), found
     except Exception as exc:  # noqa: BLE001 - aiowebostv raises aiohttp, pairing, and command errors
-        # A TV that rejects registration or a request answered, so it is on.
-        answered = isinstance(exc, WebOsTvRegistrationError) or isinstance(
-            exc.__cause__, WebOsTvCommandError
-        )
+        # A TV that rejects registration or a request answered, so it is on. So did one that
+        # ran out our own time limit: aiowebostv raises WebOsTvConnectionError for a silent host.
+        answered = isinstance(
+            exc, (TimeoutError, WebOsTvRegistrationError)
+        ) or isinstance(exc.__cause__, WebOsTvCommandError)
         if not connected and not answered and isinstance(exc, RETRYABLE):
             return None
         raise DeviceError(f"webOS screen unreadable: {type(exc).__name__}") from None
