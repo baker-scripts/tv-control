@@ -11,8 +11,11 @@ import tools
 from inventory import DeviceError
 
 SHIELD = {"name": "shield-a", "type": "shield", "ip": "192.0.2.1", "port": 5555}
+FIRE = {"name": "fire-a", "type": "firestick", "ip": "192.0.2.3", "port": 5555}
 LG = {"name": "lg-a", "type": "webos", "ip": "192.0.2.2"}
 PLEX = "com.plexapp.android"
+SILO = "org.siloserver.silo"
+SILO_ID = "movie-tmdb-123"
 DREAM = "com.neilturner.aerialviews"
 MID = "a" * 40
 
@@ -77,7 +80,7 @@ class Screen:
 @pytest.fixture
 def screen(monkeypatch: pytest.MonkeyPatch) -> Screen:
     fake = Screen()
-    devices = {d["name"]: d for d in (SHIELD, LG)}
+    devices = {d["name"]: d for d in (SHIELD, FIRE, LG)}
 
     async def get_device(name: str) -> dict[str, Any]:
         if name not in devices:
@@ -185,8 +188,81 @@ def test_play_title_builds_the_deep_link_and_waits_for_playback(screen: Screen) 
     assert body["playing"] is True and body["title"] == "The Matrix"
 
 
-def test_play_title_carries_a_view_offset_in_the_deep_link(screen: Screen) -> None:
-    body = go(tools.do_play_title("shield-a", MID, "12345", view_offset_ms=1825000))
+@pytest.mark.parametrize(
+    "content_id",
+    [
+        SILO_ID,
+        "episode-imdb-tt123-0-1",
+        "local-" + "ab" * 14,
+        "123456789012345678",
+        "aabbccdd-eeff-1234-5678-aabbccddeeff",
+    ],
+)
+def test_play_silo_title_on_firestick(screen: Screen, content_id: str) -> None:
+    body = go(tools.play_silo_title("fire-a", content_id, force=True))
+    uri = f"silo://play/{content_id}"
+    assert f"view {uri} {SILO}" in screen.calls
+    assert body["playing"] is True and body["title"] == "The Matrix"
+
+
+@pytest.mark.parametrize(
+    "content_id",
+    [
+        "",
+        "movie-tmdb-123\n",
+        "movie-tmdb-123?x=1",
+        "movie-tmdb-123%2F",
+        "../123",
+        "a;id",
+    ],
+)
+def test_play_silo_title_validates_id(screen: Screen, content_id: str) -> None:
+    body = go(tools.do_play_silo_title("fire-a", content_id))
+    assert "content_id" in body["error"] and screen.calls == []
+
+
+@pytest.mark.parametrize("old_state", ["playing", "paused"])
+def test_play_silo_title_refuses_stale_playback(
+    screen: Screen, monkeypatch: pytest.MonkeyPatch, old_state: str
+) -> None:
+    monkeypatch.setattr(tools, "PLAY_TIMEOUT_S", 0)
+    screen.front, screen.state = SILO, old_state
+    body = go(tools.do_play_silo_title("fire-a", SILO_ID))
+    assert "not_playing" in body["error"]
+
+
+def test_play_silo_title_confirms_a_change_from_an_older_title(screen: Screen) -> None:
+    screen.front, screen.state = SILO, "paused"
+    screen.title_after_view = "Heat"
+    body = go(tools.do_play_silo_title("fire-a", SILO_ID))
+    assert body["playing"] is True and body["title"] == "Heat"
+
+
+def test_play_silo_title_force_keeps_app_policy(
+    screen: Screen, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def denied() -> list[str]:
+        return [SILO]
+
+    monkeypatch.setattr(tools, "load_denied_apps", denied)
+    body = go(tools.play_silo_title("fire-a", SILO_ID, force=True))
+    assert "denylist" in body["error"] and screen.calls == []
+
+
+def test_play_silo_title_waits_for_silo_not_plex(
+    screen: Screen, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tools, "PLAY_TIMEOUT_S", 0)
+    screen.front, screen.state, screen.lag = PLEX, "playing", 2
+    body = go(tools.do_play_silo_title("fire-a", SILO_ID))
+    assert "not_playing" in body["error"]
+
+
+@pytest.mark.parametrize("device", ["shield-a", "fire-a"])
+def test_play_title_carries_a_view_offset_in_the_deep_link(
+    screen: Screen, device: str
+) -> None:
+    body = go(tools.do_play_title(device, MID, "12345", view_offset_ms=1825000))
     uri = (
         f"plex://server://{MID}/com.plexapp.plugins.library/library/metadata/12345"
         "?viewOffset=1825000&autoPlay=1"
@@ -225,6 +301,7 @@ def test_play_title_validates_ids(screen: Screen, mid: str, key: str) -> None:
         lambda: tools.open_app("shield-a", PLEX),
         lambda: tools.go_home("shield-a"),
         lambda: tools.play_title("shield-a", MID, "1"),
+        lambda: tools.play_silo_title("fire-a", SILO_ID),
     ],
 )
 def test_navigation_tools_keep_the_in_use_refusal(

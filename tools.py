@@ -509,6 +509,16 @@ PLEX_PKG = "com.plexapp.android"
 PLEX_MACHINE_ID_RE = re.compile(r"^[A-Za-z0-9]{8,64}$")
 PLEX_RATING_KEY_RE = re.compile(r"^[0-9]{1,12}$")
 MAX_VIEW_OFFSET_MS = 24 * 3600 * 1000
+SILO_PKG = "org.siloserver.silo"
+_SILO_PROVIDER_ID = r"(?:(?:tmdb|tvdb)-[0-9]+|imdb-tt[0-9]+)"
+# Silo uses client UUIDs, deterministic catalog IDs, and legacy numeric IDs.
+SILO_CONTENT_ID_RE = re.compile(
+    r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+    rf"|(?:movie|series)-{_SILO_PROVIDER_ID}"
+    rf"|season-{_SILO_PROVIDER_ID}-[0-9]+"
+    rf"|episode-{_SILO_PROVIDER_ID}-[0-9]+-[0-9]+"
+    r"|local-[0-9a-f]{28}|[0-9]{1,20}"
+)
 
 
 END_LINE = "All done."
@@ -1005,9 +1015,9 @@ def plex_deep_link(machine_id: str, rating_key: str, view_offset_ms: int = 0) ->
     )
 
 
-def _plex_session(screen: dict[str, Any]) -> dict[str, Any] | None:
+def _app_session(screen: dict[str, Any], package: str) -> dict[str, Any] | None:
     sessions = screen.get("sessions") or []
-    return next((s for s in sessions if s.get("package") == PLEX_PKG), None)
+    return next((s for s in sessions if s.get("package") == package), None)
 
 
 def _session_label(session: dict[str, Any] | None) -> str | None:
@@ -1048,7 +1058,7 @@ async def do_play_title(
         )
 
     async def play(dev: dict[str, Any], uri: str, woke: bool) -> dict[str, Any]:
-        old = _plex_session(await adbops.current_screen(dev, focus=False))
+        old = _app_session(await adbops.current_screen(dev, focus=False), PLEX_PKG)
         # A show Plex already held can keep playing when the link fails.
         older = old is not None and old.get("state") not in IDLE_STATES | {"error"}
         before = _session_label(old) if older else None
@@ -1059,14 +1069,14 @@ async def do_play_title(
             return (session or {}).get("state") in adbops.PLAYING_STATES
 
         def plex_playing(screen: dict[str, Any]) -> bool:
-            session = _plex_session(screen)
+            session = _app_session(screen, PLEX_PKG)
             label = _session_label(session)
             return running(session) and (
                 not older or bool(before and label and label != before)
             )
 
         ok, screen = await _wait_screen(dev, plex_playing, timeout)
-        session = _plex_session(screen) or {}
+        session = _app_session(screen, PLEX_PKG) or {}
         if not ok and older and running(session):
             ok = await _server_plays(dev, rating_key)
         if not ok:
@@ -1074,6 +1084,56 @@ async def do_play_title(
             raise DeviceError(
                 f"not_playing: Plex did not report playback within {timeout:g} s; "
                 f"in front: {screen.get('package')}, Plex state: {session.get('state')}{held}"
+            )
+        return {
+            "started": uri,
+            "playing": True,
+            "title": session.get("title"),
+            "package": screen.get("package"),
+        }
+
+    return await guarded(device, act)
+
+
+async def do_play_silo_title(
+    device: str, content_id: str, narrate: bool = False
+) -> dict[str, Any]:
+    """Start a Silo video and wait for Silo's media session to report playback."""
+
+    async def act(dev: dict[str, Any]) -> dict[str, Any]:
+        if not SILO_CONTENT_ID_RE.fullmatch(content_id):
+            raise DeviceError("content_id must be a Silo catalog content ID")
+        _require_adb(dev, "play_silo_title")
+        await check_app(dev, SILO_PKG)
+        woke = await _wake_first(dev)
+        uri = f"silo://play/{content_id}"
+        return await _narrated(
+            dev,
+            (lambda teach: "I am starting your show in Silo.") if narrate else None,
+            lambda: play(dev, uri, woke),
+        )
+
+    async def play(dev: dict[str, Any], uri: str, woke: bool) -> dict[str, Any]:
+        old = _app_session(await adbops.current_screen(dev, focus=False), SILO_PKG)
+        older = old is not None and old.get("state") not in IDLE_STATES | {"error"}
+        before = _session_label(old) if older else None
+        await adbops.view_uri(dev, uri, SILO_PKG)
+        timeout = PLAY_TIMEOUT_S + (WOKE_CONFIRM_TIMEOUT_S if woke else 0)
+
+        def silo_playing(screen: dict[str, Any]) -> bool:
+            session = _app_session(screen, SILO_PKG) or {}
+            label = _session_label(session)
+            return session.get("state") in adbops.PLAYING_STATES and (
+                not older or bool(before and label and label != before)
+            )
+
+        ok, screen = await _wait_screen(dev, silo_playing, timeout)
+        session = _app_session(screen, SILO_PKG) or {}
+        if not ok:
+            held = f", Silo already had {before!r} before the request" if older else ""
+            raise DeviceError(
+                f"not_playing: Silo playback was not confirmed within {timeout:g} s; "
+                f"in front: {screen.get('package')}, Silo state: {session.get('state')}{held}"
             )
         return {
             "started": uri,
@@ -2031,6 +2091,7 @@ ADB_ONLY_VERBS = frozenset(
         "open_app",
         "go_home",
         "play_title",
+        "play_silo_title",
         "narrate",
         "reboot",
         "pair_start",
@@ -2479,6 +2540,20 @@ async def play_title(
         force,
         lambda: do_play_title(device, machine_id, rating_key, narrate, view_offset_ms),
         app=PLEX_PKG,
+        paired=True,
+    )
+
+
+@mcp.tool()
+async def play_silo_title(
+    device: str, content_id: str, narrate: bool = False, force: bool = False
+) -> dict[str, Any]:
+    """Play a Silo video by catalog content ID and confirm playback through its Android media session. Silo uses the signed-in profile's saved progress. narrate=true shows the steps first."""
+    return await gated(
+        device,
+        force,
+        lambda: do_play_silo_title(device, content_id, narrate),
+        app=SILO_PKG,
         paired=True,
     )
 
