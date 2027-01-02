@@ -299,7 +299,11 @@ def test_fetch_sends_the_key_in_a_header_only(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.setenv("TAUTULLI_URL", "http://192.0.2.9:8181/tautulli/")
     monkeypatch.setenv("TAUTULLI_API_KEY", "sentinel-key")
-    monkeypatch.setattr(plexnow.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        plexnow.urllib.request,
+        "build_opener",
+        lambda *_: type("Opener", (), {"open": staticmethod(fake_urlopen)})(),
+    )
     assert plexnow._fetch_sessions() == [EPISODE]
     assert seen["url"] == "http://192.0.2.9:8181/tautulli/api/v2?cmd=get_activity"
     assert "sentinel-key" not in seen["url"]
@@ -312,7 +316,11 @@ def test_fetch_error_text_has_no_url_or_key(monkeypatch: pytest.MonkeyPatch) -> 
 
     monkeypatch.setenv("TAUTULLI_URL", "http://192.0.2.9:8181")
     monkeypatch.setenv("TAUTULLI_API_KEY", "sentinel-key")
-    monkeypatch.setattr(plexnow.urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(
+        plexnow.urllib.request,
+        "build_opener",
+        lambda *_: type("Opener", (), {"open": staticmethod(refuse)})(),
+    )
     with pytest.raises(plexnow.PlexLookupError) as err:
         plexnow._fetch_sessions()
     assert str(err.value) == "OSError"

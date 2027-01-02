@@ -230,3 +230,32 @@ A push to `main` that passes CI gets a calver tag (`yyyy.mm.dd`), then an image 
 ## License
 
 GPL-3.0. See [LICENSE](LICENSE).
+
+
+### Move Plex playback to Silo
+
+`handoff_to_silo(device, force=true)` moves the explicitly requested device's
+current Plex movie or episode to Silo. Configure `SILO_HANDOFF_DEVICES` as a
+comma-separated allowlist of inventory names and `TAUTULLI_USERNAME` as the
+permitted Plex user. Existing `plex_player` inventory aliases and optional
+`plex_machine_id` identify the player. Tautulli uses `TAUTULLI_URL` and
+`TAUTULLI_API_KEY`.
+
+Set `SILO_URL` to the server origin, `SILO_PROFILE_ID` to the viewer's profile,
+`SILO_CATALOG_KEY` to a key with `admin:catalog:paths`, and `SILO_API_KEY` to a
+key with `watch:read` and `watch:write`. `SILO_READ_KEY` needs `catalog:read`
+for a single-season episode lookup. Credentials are supplied through the
+environment. API redirects are refused. `SILO_RESUME_REWIND_SECONDS` defaults
+to 7 and must match the target profile's resume setting. The saved position
+compensates for that rewind so playback starts at the captured Plex position.
+
+A missing or ambiguous session or exact file match stops the handoff. A failed
+confirmation returns an error and identifies whether a progress write was
+attempted. Success requires Silo in front with the exact catalog title and a
+position within the captured position's elapsed playback window. This checks
+the media session title and position. Server-reported content identity is unavailable
+to the watch-scoped key.
+
+When an inventory file cannot supply an alias, optional `SILO_PLEX_PLAYERS` is a
+JSON object mapping inventory device names to one exact Plex player alias each.
+Malformed mappings stop before writes.

@@ -26,6 +26,7 @@ import inputs
 import messages
 import plexnow
 import scan
+import silohandoff
 import sleeptimer
 import tvremote
 import webos
@@ -2092,6 +2093,7 @@ ADB_ONLY_VERBS = frozenset(
         "go_home",
         "play_title",
         "play_silo_title",
+        "handoff_to_silo",
         "narrate",
         "reboot",
         "pair_start",
@@ -2554,6 +2556,150 @@ async def play_silo_title(
         force,
         lambda: do_play_silo_title(device, content_id, narrate),
         app=SILO_PKG,
+        paired=True,
+    )
+
+
+@mcp.tool()
+async def handoff_to_silo(device: str, force: bool = False) -> dict[str, Any]:
+    """Move this device's uniquely matched Plex video to Silo at its current position.
+
+    Requires an allowlisted device and configured Plex user and Silo profile. All
+    policy and paired-TV checks apply. force=true is for an operator-requested move.
+    A failure after saving progress reports progress_write_attempted=true.
+    """
+
+    async def act(dev: dict[str, Any]) -> dict[str, Any]:
+        allowed = os.environ.get("SILO_HANDOFF_DEVICES", "").split(",")
+        if dev["name"] not in allowed or dev["type"] not in {"shield", "firestick"}:
+            raise DeviceError("Silo handoff is not enabled for this device")
+        names = silohandoff.player_names(dev["name"], await plex_names(dev))
+        username = os.environ.get("TAUTULLI_USERNAME", "")
+        silo_pkg = "org.siloserver.silo"
+        attempted = False
+        try:
+            source = silohandoff.select_session(
+                await asyncio.to_thread(plexnow._fetch_sessions),
+                names,
+                username,
+                dev.get("plex_machine_id"),
+            )
+            metadata = await asyncio.to_thread(
+                plexnow._fetch_metadata, str(source.get("rating_key", ""))
+            )
+            target = await silohandoff.catalog_match(source["file"], metadata)
+            rewind = silohandoff.number(
+                os.environ.get("SILO_RESUME_REWIND_SECONDS", "7")
+            )
+            title = target.get("title")
+            if not isinstance(title, str) or not title:
+                raise DeviceError("Silo catalog title is missing")
+            current = silohandoff.select_session(
+                await asyncio.to_thread(plexnow._fetch_sessions),
+                names,
+                username,
+                dev.get("plex_machine_id"),
+            )
+            identity = ("session_key", "rating_key", "file", "user", "player")
+            if any(not source.get(k) or current.get(k) != source[k] for k in identity):
+                raise DeviceError("Plex session changed during handoff preparation")
+            before = await adbops.current_screen(dev, focus=False)
+            if before.get("package") != PLEX_PKG or any(
+                row.get("package") == silo_pkg
+                and row.get("state") in adbops.PLAYING_STATES
+                for row in before.get("sessions", [])
+            ):
+                raise DeviceError("Plex must be in front and Silo must be idle")
+            refusal = await write_gate(device, force, app=silo_pkg, paired=True)
+            if refusal:
+                return refusal
+            attempted = True
+            position = silohandoff.number(current["view_offset"]) / 1000
+            await silohandoff.save_position(target["content_id"], current, rewind)
+            latest = silohandoff.select_session(
+                await asyncio.to_thread(plexnow._fetch_sessions),
+                names,
+                username,
+                dev.get("plex_machine_id"),
+            )
+            if any(latest.get(k) != current[k] for k in identity):
+                raise DeviceError("Plex session changed after progress was saved")
+            if (await adbops.current_screen(dev, focus=False)).get(
+                "package"
+            ) != PLEX_PKG:
+                raise DeviceError("Plex left the foreground after progress was saved")
+            refusal = await write_gate(device, force, app=silo_pkg, paired=True)
+            if refusal:
+                return {**refusal, "progress_write_attempted": True}
+            started = time.monotonic()
+            uri = "silo://play/" + target["content_id"]
+            await adbops.view_uri(dev, uri, silo_pkg)
+            expected = position
+
+            def confirmed(screen: dict[str, Any]) -> bool:
+                sessions = [
+                    r
+                    for r in screen.get("sessions", [])
+                    if r.get("package") == silo_pkg
+                ]
+                if screen.get("package") != silo_pkg or len(sessions) != 1:
+                    return False
+                row = sessions[0]
+                actual = row.get("position_ms")
+                return (
+                    row.get("state") == "playing"
+                    and row.get("title") == title
+                    and isinstance(actual, (int, float))
+                    and expected - 3
+                    <= actual / 1000
+                    <= expected + time.monotonic() - started + 3
+                )
+
+            ok, screen = await _wait_screen(dev, confirmed, PLAY_TIMEOUT_S)
+            if not ok:
+                raise DeviceError("Silo title and resume position were not confirmed")
+            return {
+                "device": device,
+                "playing": True,
+                "content_id": target["content_id"],
+                "title": title,
+                "source_position_seconds": position,
+                "progress_write_attempted": True,
+                "verification": "foreground media session title and position",
+                "position_seconds": next(
+                    r["position_ms"] / 1000
+                    for r in screen["sessions"]
+                    if r.get("package") == silo_pkg
+                ),
+                "difference_seconds": next(
+                    r["position_ms"] / 1000 - position
+                    for r in screen["sessions"]
+                    if r.get("package") == silo_pkg
+                ),
+            }
+        except (
+            DeviceError,
+            plexnow.PlexLookupError,
+            KeyError,
+            TypeError,
+            ValueError,
+        ) as exc:
+            message = (
+                str(exc)
+                if isinstance(exc, (DeviceError, plexnow.PlexLookupError))
+                else "handoff API response was malformed"
+            )
+            return {
+                "device": device,
+                "error": message,
+                "progress_write_attempted": attempted,
+            }
+
+    return await gated(
+        device,
+        force,
+        lambda: guarded(device, act),
+        app="org.siloserver.silo",
         paired=True,
     )
 
