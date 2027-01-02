@@ -246,7 +246,7 @@ Set `SILO_URL` to the server origin, `SILO_PROFILE_ID` to the viewer's profile,
 key with `watch:read` and `watch:write`. `SILO_READ_KEY` needs `catalog:read`
 for a single-season episode lookup. Credentials are supplied through the
 environment. API redirects are refused. `SILO_RESUME_REWIND_SECONDS` defaults
-to 7 and must match the target profile's resume setting. The saved position
+to the client-local default of 7 and must match the target TV app's setting. The saved position
 compensates for that rewind so playback starts at the captured Plex position.
 
 A missing or ambiguous session or exact file match stops the handoff. A failed
