@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 from typing import Any
 
@@ -25,7 +26,14 @@ def is_plex(pkg: str | None) -> bool:
     return bool(pkg) and str(pkg).startswith(PLEX_PREFIX)
 
 
-def _fetch_sessions() -> list[dict[str, Any]]:
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> None:
+        raise PlexLookupError("Tautulli redirect refused")
+
+
+def _fetch_data(command: str, rating_key: str = "") -> Any:
     url = os.environ.get("TAUTULLI_URL", "").rstrip("/")
     key = os.environ.get("TAUTULLI_API_KEY", "")
     if not url or not key:
@@ -33,17 +41,34 @@ def _fetch_sessions() -> list[dict[str, Any]]:
     if not url.startswith(("http://", "https://")):
         raise PlexLookupError("bad TAUTULLI_URL")
     req = urllib.request.Request(
-        f"{url}/api/v2?cmd=get_activity", headers={"X-Api-Key": key}
+        f"{url}/api/v2?cmd={command}"
+        + (f"&rating_key={rating_key}" if rating_key else ""),
+        headers={"X-Api-Key": key},
     )
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+        with urllib.request.build_opener(NoRedirect()).open(
+            req, timeout=TIMEOUT_S
+        ) as resp:
             data = json.loads(resp.read())
     except (OSError, ValueError) as exc:
         raise PlexLookupError(type(exc).__name__) from exc
     response = data.get("response") or {}
     if response.get("result") != "success":
         raise PlexLookupError("Tautulli refused the read")
-    sessions = (response.get("data") or {}).get("sessions") or []
+    return response.get("data") or {}
+
+
+def _fetch_metadata(rating_key: str) -> dict[str, Any]:
+    if not re.fullmatch(r"[0-9]{1,12}", rating_key):
+        raise PlexLookupError("invalid rating key")
+    data = _fetch_data("get_metadata", rating_key)
+    if not isinstance(data, dict):
+        raise PlexLookupError("invalid metadata response")
+    return data
+
+
+def _fetch_sessions() -> list[dict[str, Any]]:
+    sessions = _fetch_data("get_activity").get("sessions") or []
     return [s for s in sessions if isinstance(s, dict)]
 
 
